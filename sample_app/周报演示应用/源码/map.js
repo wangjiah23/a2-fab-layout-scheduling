@@ -3,8 +3,10 @@ const areaColors={Dry_Etch:'#358c87',Litho:'#b67555',Wet_Etch:'#5e9eb2',TF:'#758
 const areaLabels={Dry_Etch:'干法刻蚀',Litho:'光刻',Wet_Etch:'湿法刻蚀',TF:'薄膜',Diffusion:'扩散',Dielectric:'介质',Litho_Met:'光刻量测',Implant:'注入',Planar:'平坦化',Def_Met:'缺陷量测',TF_Met:'薄膜量测'};
 const colorFor=area=>Object.hasOwn(areaColors,area)?areaColors[area]:areaColors['其他'];
 function makeMap(host,r,initialName='',replay=null){
-  let mode=replay?'both':'after',bay='',zoom=1,panX=0,panY=0,selected=initialName,tracks=r.plant,pan=null,plot=[],raf=0,disposed=false;
+  let mode=replay?'both':'after',bay='',zoom=1,panX=0,panY=0,selected=initialName,selectedPanel=null,tracks=r.plant,pan=null,plot=[],raf=0,disposed=false;
   const before=r.before||[],after=(replay&&r.policy)||r.after;
+  const beforeLabel=r.selection?'输入布局':'参考布局';
+  const afterLabel=replay?'PPO 候选':r.selection?'推荐布局':r.before?'优化布局':'导入布局';
   let step=0,timer=null;
   const maps=[new Map(before.map(e=>[e.equipment_name,e])),new Map(after.map(e=>[e.equipment_name,e]))];
   let example=null,maxMove=0;
@@ -18,8 +20,8 @@ function makeMap(host,r,initialName='',replay=null){
   const bays=[...new Set([...before,...after].map(a=>a.bay).filter(Boolean))].sort(cmp);
   for(const b of bays)select.append(option(b,b));
   const switches=new Map();
-  for(const [id,text] of (r.before?[['after','优化布局'],['before','参考布局'],['both','并排对照']]:[['after','导入布局']])){
-    const b=btn(text,()=>{mode=id;for(const [key,item] of switches)item.classList.toggle('on',key===id);reset();});b.classList.toggle('on',id===mode);segments.append(b);switches.set(id,b);
+  for(const [id,text] of (r.before?[['after',afterLabel],['before',beforeLabel],['both','并排对照']]:[['after',afterLabel]])){
+    const b=btn(text,()=>{mode=id;selectedPanel=null;for(const [key,item] of switches)item.classList.toggle('on',key===id);reset();});b.classList.toggle('on',id===mode);segments.append(b);switches.set(id,b);
   }
   select.onchange=()=>{bay=select.value;reset();};
   tools.append(select);
@@ -45,7 +47,7 @@ function makeMap(host,r,initialName='',replay=null){
     function pause(){clearInterval(timer);timer=null;play.textContent='播放';}
     function update(n){
       step=Math.max(0,Math.min(after.length,n));const row=replay.rows[step-1];
-      selected=row?.equipment_name||'';slider.value=String(step);out.textContent=step+' / '+after.length+' 台';
+      selected=row?.equipment_name||'';selectedPanel=null;slider.value=String(step);out.textContent=step+' / '+after.length+' 台';
       action.textContent=row?('第 '+step+' 步　'+(replay.automatic.has(step-1)?'同组自动放置':'策略放置')+'　'+row.equipment_name+' → '+row.bay+' · 槽位 '+row.new_slot):'第 0 步　设备尚未放置，固定轨道和 AMHS 已就位。';
       prev.disabled=step===0;next.disabled=step===after.length;queue();
     }
@@ -65,10 +67,12 @@ function makeMap(host,r,initialName='',replay=null){
       if(example)detail.append(btn('查看移位示例',()=>{selected=example.equipment_name;bay='';select.value='';reset();}));
       return;
     }
-    const a=maps[1].get(selected),b=maps[0].get(selected),current=(mode==='before'?b:a)||a||b;
+    const a=maps[1].get(selected),b=maps[0].get(selected);
+    const viewingInput=mode==='before'||(mode==='both'&&selectedPanel==='before');
+    const current=(viewingInput?b:a)||a||b;
     if(!current)return;
     detail.append(el('b','',selected),el('span','',(current.tool_group||'设备族未提供')+' · '+(current.bay||'Bay 未提供')),
-      el('span','','坐标 ('+fmt(current.x,1)+', '+fmt(current.y,1)+')'));
+      el('span','',(viewingInput?beforeLabel:afterLabel)+'坐标 ('+fmt(current.x,1)+', '+fmt(current.y,1)+')'));
     if(a&&b){
       detail.append(el('span','','所属 Bay '+(b.bay||'—')+' → '+(a.bay||'—')));
       if(a.original_slot!==undefined&&a.original_slot!==''&&a.new_slot!==undefined&&a.new_slot!=='')detail.append(el('span','','机位 '+a.original_slot+' → '+a.new_slot));
@@ -159,11 +163,12 @@ function makeMap(host,r,initialName='',replay=null){
         const {x,y,w,h}=highlighted;ctx.strokeStyle='#101f1e';ctx.lineWidth=2;ctx.strokeRect(x-w/2-2,y-h/2-2,w+4,h+4);
         ctx.strokeStyle='#f0a039';ctx.lineWidth=2;ctx.strokeRect(x-w/2-4,y-h/2-4,w+8,h+8);
       }
-      const label=(progressing?'推理布局':mode==='both'?(j?'优化布局':'参考布局'):(r.before?(mode==='before'?'参考布局':'优化布局'):'导入布局'))+'   '+fmt(rows.length)+' 台';
+      const isInput=mode==='before'||(mode==='both'&&j===0);
+      const label=(isInput?beforeLabel:afterLabel)+'   '+fmt(rows.length)+' 台';
       ctx.font='bold 11px "Microsoft YaHei", sans-serif';let tw=ctx.measureText(label).width;
       ctx.fillStyle='#f5f9f2ee';ctx.fillRect(left+7,5,tw+12,20);ctx.fillStyle='#345146';ctx.fillText(label,left+12,19);
       if(j>0){ctx.fillStyle='#c2d1c7';ctx.fillRect(left+1,0,1,H);}
-      ctx.restore();plot.push({hits,left,pw,midX,midY});
+      ctx.restore();plot.push({hits,left,pw,midX,midY,side:isInput?'before':'after'});
     });details();
   }
   const point=e=>{const b=canvas.getBoundingClientRect();return [e.clientX-b.left,e.clientY-b.top];};
@@ -175,7 +180,7 @@ function makeMap(host,r,initialName='',replay=null){
     if(!pan.drag&&p){
       let hit=null,dist=Infinity;
       for(const h of p.hits)if(Math.abs(x-h.x)<=h.w/2+3&&Math.abs(y-h.y)<=h.h/2+3){const d=Math.hypot(x-h.x,y-h.y);if(d<dist){hit=h;dist=d;}}
-      selected=hit?.e.equipment_name||'';
+      selected=hit?.e.equipment_name||'';selectedPanel=p.side;
     }pan=null;queue();
   };
   canvas.onpointercancel=()=>{pan=null;};

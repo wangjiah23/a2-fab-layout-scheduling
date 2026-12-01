@@ -29,19 +29,23 @@ function onlineView(host){
   layoutTools.append(btn('下载原厂布局 CSV',()=>download('layout.csv',asCsv(DB.plant.slots,['equipment_name','tool_group','bay','x','y','width','height']),'text/csv;charset=utf-8')));
   if(s.initial_layout)layoutTools.append(btn('恢复原厂布局',()=>setLayout(null,chosen().label)));
   card.append(layoutTools,el('h2','','生产场景'),el('p','',chosen().label+' · '+s.demands.length+' 种产品 · '+fmt(sceneFacts(s).lots,3)+' lot'));
-  card.append(el('p','muted','按相同订单评估起始布局和 PPO 候选布局，推荐运输成本较低的方案。'));
-  const bar=el('div','tools'),start=btn('开始求解',submitJob,'primary');start.disabled=sending||!!(liveJob&&!finished(liveJob.status));
-  bar.append(start);
+  card.append(el('p','muted','服务按同一份订单评估输入布局和 PPO 候选，推荐运输成本较低的方案。完成后可回放选中候选的每一步放置。'));
+  const bar=el('div','tools');bar.id='jobActions';
+  bar.append(btn('开始求解',submitJob,'primary'));card.append(bar);host.append(card);refreshRun();
+}
+function refreshRun(){
+  const bar=$('jobActions');if(!bar)return;
+  const start=bar.firstElementChild;
+  start.disabled=sending||!!(liveJob&&!finished(liveJob.status));
+  start.textContent=sending?'正在提交…':'开始求解';
+  while(bar.children.length>1)bar.lastElementChild.remove();
   if(liveJob){
-    const label=liveJob.status==='running'?(liveJob.phase||'正在准备模型'):liveJob.status==='queued'?'已进入求解队列':liveJob.status==='completed'?'上次求解已完成':(liveJob.detail||'求解失败');
-    const status=el('span','run-status',label);status.setAttribute('role','status');bar.append(status);
+    const labels={running:liveJob.phase||'正在准备模型',queued:liveJob.queue_position?'排队第 '+liveJob.queue_position+' 位':'已进入求解队列',completed:'求解已完成',failed:liveJob.detail||'求解失败'};
+    const scope=liveJob.key===sceneKey(chosen().scene)?'当前场景':'上次提交的场景';
+    const status=el('span','run-status',scope+' · '+(liveJob.offline?'正在等待重新连接':labels[liveJob.status]));status.setAttribute('role','status');bar.append(status);
     if(liveJob.status==='completed')bar.append(btn('查看上次求解',()=>openJobResult(liveJob,false)));
     if(liveJob.offline)bar.append(btn('重新连接任务',()=>watchJob(liveJob)));
   }
-  card.append(bar);host.append(card);
-}
-function refreshRun(){
-  if(tab==='online'){const host=$('view');host.replaceChildren();onlineView(host);}
 }
 async function apiJSON(response){
   if(!response.ok){
@@ -67,8 +71,7 @@ async function openJobResult(job,auto){
     if(!response.ok)throw Error('本次结果暂时无法读取。');
     const file=new File([await response.blob()],'PPO 求解结果.json',{type:'application/json'});
     if(auto&&(tab!=='online'||job.key&&job.key!==sceneKey(chosen().scene)))return;
-    const res=await importResult(file,auto);
-    if(res){res.job=job.id;jobDownloads();}
+    await importResult(file,auto,job.id);
   }catch(err){message(err.message,true);}
 }
 async function restoreJob(id){
@@ -86,8 +89,9 @@ async function watchJob(job){
   try{
     while(liveJob===job){
       const next=await apiJSON(await fetch('/api/jobs/'+job.id,{cache:'no-store'}));
-      const changed=job.status!==next.status||job.phase!==next.phase;
-      Object.assign(job,next);if(changed)refreshRun();
+      const changed=job.status!==next.status||job.phase!==next.phase||job.queue_position!==next.queue_position;
+      if(liveJob!==job)return;
+      Object.assign(job,next,{queue_position:next.queue_position,phase:next.phase});if(changed)refreshRun();
       if(job.status==='completed'){await openJobResult(job,true);return;}
       if(job.status==='failed'){message(job.detail,true);return;}
       await new Promise(resolve=>setTimeout(resolve,1800));

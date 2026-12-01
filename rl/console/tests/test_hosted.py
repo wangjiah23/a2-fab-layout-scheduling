@@ -1,9 +1,18 @@
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from app import Job, select_gpu
+from app import Job, build_app, select_gpu
 
 
 class HostedTests(unittest.TestCase):
@@ -11,7 +20,7 @@ class HostedTests(unittest.TestCase):
         demand = dict(part="part_1", route="r_1", demand_lots=4)
         job = dict(schema="fab-job-v1", method="rl", scenario=dict(demands=[demand]))
         self.assertEqual(Job.model_validate(job).scenario.demands[0].pieces_per_lot, 25)
-        for key in ("host", "checkpoint", "gpu"):
+        for key in ("host", "checkpoint", "fallback_checkpoint", "sample_seed", "gpu"):
             with self.subTest(key=key), self.assertRaises(ValidationError):
                 Job.model_validate({**job, key: "other"})
         for field in (dict(rails=[]), dict(initial_layout=[])):
@@ -22,8 +31,173 @@ class HostedTests(unittest.TestCase):
     def test_choose_idle_gpu_with_most_headroom(self, query):
         query.side_effect = [
             "occupied\n",
-            "occupied,24000,0\nbusy,23000,97\ntoo-small,500,0\nsmall,4096,0\nlarge,14500,3\n",
+            "occupied,24000,0\nbusy,23000,97\ntoo-small,500,0\nsmall,4096,0\nlarge,14500,3\noffline,N/A,N/A\n",
         ]
         self.assertEqual(select_gpu(), "large")
         query.side_effect = ["occupied\n", "occupied,23000,0\nbusy,19000,88\n"]
         self.assertEqual(select_gpu(), "")
+
+
+class ServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch("app.RL", self.root))
+        self.enterContext(patch("app.select_gpu", return_value=""))
+        module = self.root / "smat_rl"
+        module.mkdir()
+        (module / "__init__.py").touch()
+        (module / "infer_scene.py").write_text(
+            """import json, os, sys, time
+from pathlib import Path
+job = Path(sys.argv[sys.argv.index('--job') + 1])
+route = json.loads((job / 'request.json').read_bytes())['scenario']['demands'][0]['route']
+with Path('launches.txt').open('a') as launches:
+    print(route, file=launches)
+(job / 'solver.pid').write_text(str(os.getpid()))
+while route == 'slow' and not Path('release').exists():
+    time.sleep(0.01)
+if route == 'invalid':
+    (job / 'error.json').write_text(json.dumps({'detail':'订单超出产能'}))
+    sys.exit(1)
+result = {'route':route}
+if '--fallback-checkpoint' in sys.argv:
+    result['second'] = sys.argv[sys.argv.index('--fallback-checkpoint') + 1]
+if '--sample-seed' in sys.argv:
+    result['sample_seed'] = int(sys.argv[sys.argv.index('--sample-seed') + 1])
+(job / 'result.json').write_text(json.dumps(result))
+if route != 'missing-zip':
+    import zipfile
+    with zipfile.ZipFile(job / 'simulation-input.zip', 'w') as archive:
+        archive.writestr('layout.csv','equipment_name,new_slot')
+""",
+            encoding="utf-8",
+        )
+        self.state = self.root / "jobs"
+        self.app = build_app(self.state, Path(sys.executable), self.root / "weights.pt")
+
+    def submit(self, client, route):
+        body = dict(
+            schema="fab-job-v1",
+            method="rl",
+            scenario={"demands": [dict(part="product", route=route, demand_lots=1)]},
+        )
+        response = client.post("/api/jobs", json=body)
+        self.assertEqual(response.status_code, 202, response.text)
+        return "/api/jobs/" + response.json()["id"]
+
+    def wait(self, read, expected):
+        deadline = time.monotonic() + 8
+        while True:
+            value = read()
+            if value == expected:
+                return
+            if time.monotonic() >= deadline:
+                self.fail(f"expected {expected!r}, last value {value!r}")
+            time.sleep(0.02)
+
+    def test_restart_restores_jobs_in_order_and_releases_process(self):
+        with TestClient(self.app) as client:
+            first = self.submit(client, "slow")
+            pid_file = self.state / first.rsplit("/", 1)[1] / "solver.pid"
+            self.wait(pid_file.exists, True)
+            pid = int(pid_file.read_text())
+            second = self.submit(client, "second")
+            self.assertEqual(client.get(second).json(), {"status": "queued", "queue_position": 1})
+            self.assertEqual(client.get(first + "/simulation-input.zip").status_code, 409)
+            self.assertEqual(
+                client.get(second + "/request.json").json()["scenario"]["demands"][0]["route"], "second"
+            )
+        with self.assertRaises(ProcessLookupError):
+            os.kill(pid, 0)
+        (self.root / "release").touch()
+        with TestClient(self.app) as client:
+            self.wait(lambda: client.get(second).json()["status"], "completed")
+            self.assertEqual(
+                (self.root / "launches.txt").read_text().splitlines(), ["slow", "slow", "second"]
+            )
+            self.assertEqual(client.get(first + "/result.json").json(), {"route": "slow"})
+            self.assertEqual(client.get(second + "/simulation-input.zip").status_code, 200)
+
+    def test_error_or_missing_download_fails_job_and_next_job_can_complete(self):
+        with TestClient(self.app) as client:
+            for route, reason in [
+                ("invalid", "订单超出产能"),
+                ("missing-zip", "本次求解未取得可验证的结果。"),
+            ]:
+                with self.subTest(route=route):
+                    job = self.submit(client, route)
+                    self.wait(lambda: client.get(job).json()["status"], "failed")
+                    self.assertEqual(client.get(job).json()["detail"], reason)
+                    self.assertEqual(client.get(job + "/result.json").status_code, 409)
+            job = self.submit(client, "valid")
+            self.wait(lambda: client.get(job).json()["status"], "completed")
+            self.assertEqual(client.get(job + "/result.json").json(), {"route": "valid"})
+
+    def test_operator_supplies_comparison_checkpoint_and_seed(self):
+        backup = self.root / "previous release.pt"
+        app = build_app(self.state, Path(sys.executable), self.root / "current.pt", backup, 42)
+        with TestClient(app) as client:
+            job = self.submit(client, "valid")
+            self.wait(lambda: client.get(job).json()["status"], "completed")
+            self.assertEqual(
+                client.get(job + "/result.json").json(),
+                {"route": "valid", "second": str(backup), "sample_seed": 42},
+            )
+        with self.assertRaisesRegex(ValueError, "采样种子"):
+            build_app(self.state, Path(sys.executable), self.root / "current.pt", sample_seed=2**64)
+
+    @unittest.skipUnless(sys.platform == "linux", "the school server uses Linux parent-death signals")
+    def test_linux_solver_exits_if_dispatcher_is_killed(self):
+        job = self.root / "orphan-test"
+        job.mkdir()
+        (job / "request.json").write_text(json.dumps({"scenario": {"demands": [{"route": "slow"}]}}))
+        launcher = Path(__file__).resolve().parents[1] / "launch_solver.py"
+        parent = subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                "import os, subprocess, sys; subprocess.run([sys.executable,sys.argv[1],str(os.getpid()),'--job',sys.argv[2]])",
+                str(launcher),
+                str(job),
+            ],
+            cwd=self.root,
+        )
+        pid = None
+        try:
+            self.wait((job / "solver.pid").exists, True)
+            pid = int((job / "solver.pid").read_text())
+            parent.kill()
+            parent.wait(timeout=3)
+
+            def alive():
+                try:
+                    return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+                except FileNotFoundError:
+                    return False
+
+            self.wait(alive, False)
+            pid = None
+        finally:
+            (self.root / "release").touch()
+            if pid is not None:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            parent.kill()
+            parent.wait()
+
+    def test_restart_preserves_published_artifacts_and_isolates_corrupt_job(self):
+        with TestClient(self.app) as client:
+            job = self.submit(client, "valid")
+            self.wait(lambda: client.get(job).json()["status"], "completed")
+        complete = self.state / job.rsplit("/", 1)[1]
+        (complete / "state.json").write_text('{"status":"running"}')
+        broken = self.state / ("f" * 40)
+        broken.mkdir()
+        (broken / "state.json").write_text("incomplete")
+        with TestClient(self.app) as client:
+            self.assertEqual(client.get(job).json()["status"], "completed")
+            self.assertEqual(client.get(job + "/result.json").json(), {"route": "valid"})
+            self.assertEqual(client.get("/api/jobs/" + broken.name).json()["status"], "failed")
+            self.assertEqual((self.root / "launches.txt").read_text().splitlines(), ["valid"])

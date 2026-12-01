@@ -250,7 +250,7 @@ function normalizeLayout(rows){
 function readMetrics(raw){
   if(!raw||typeof raw!=='object')return {};
   const m={};
-  for(const k of ['reference_cost','optimized_cost','policy_cost','elapsed_sec','moved','lp_count','global_relative_gap_bound','primal_infeasibility']){
+  for(const k of ['reference_cost','optimized_cost','policy_cost','elapsed_sec','moved','policy_moved','changed_group_slots','lp_count','global_relative_gap_bound','primal_infeasibility']){
     if(raw[k]===undefined||raw[k]===null)continue;
     m[k]=numberField(raw[k],k);
     if(m[k]<0)throw Error('结果指标 '+k+' 必须为非负数。');
@@ -258,8 +258,22 @@ function readMetrics(raw){
   if(m.reference_cost>0&&m.optimized_cost!==undefined)m.cost_reduction_pct=(1-m.optimized_cost/m.reference_cost)*100;
   return m;
 }
+function candidateName(c){
+  return '第 '+c.cycle+' 轮 · '+(c.mode==='greedy'?'贪婪':'采样（种子 '+c.seed+'）');
+}
+function readCandidates(rows){
+  if(rows==null)return [];
+  if(!Array.isArray(rows)||!rows.length)throw Error('PPO 候选记录为空。');
+  for(const c of rows){
+    if(!c||!Number.isInteger(c.cycle)||c.cycle<0||!['greedy','sample'].includes(c.mode)
+      ||(c.mode==='sample'&&!Number.isInteger(c.seed))||!Number.isFinite(c.cost)||c.cost<0
+      ||typeof c.selected_for_replay!=='boolean')throw Error('PPO 候选的轮次、生成方式或成本无效。');
+  }
+  if(rows.filter(c=>c.selected_for_replay).length!==1)throw Error('候选集合须指定一份真实回放。');
+  return rows;
+}
 async function readResultFile(file){
-  const ext=checkFile(file);let layout,metrics={},scene=null,method=null,source=file.name,trace=null,policy=null,reference=null,selection=null;
+  const ext=checkFile(file);let layout,metrics={},scene=null,method=null,source=file.name,trace=null,policy=null,reference=null,selection=null,device='',certificates=null,candidates=[];
   if(ext==='json'){
     const data=JSON.parse((await file.text()).replace(/^\uFEFF/,''));
     if(data.schema && data.schema!=='fab-result-v1')throw Error('请选择 fab-result-v1 结果包或布局 CSV。');
@@ -267,6 +281,18 @@ async function readResultFile(file){
     if(data.policy_layout)policy=normalizeLayout(data.policy_layout);
     if(data.reference_layout)reference=normalizeLayout(data.reference_layout);
     selection=data.selection;
+    candidates=readCandidates(data.candidates);
+    device=str(data.policy_device);
+    if(data.certificates){
+      certificates={};
+      for(const key of ['input','policy']){
+        const record={};
+        for(const field of ['lower_bound','upper_bound','relative_gap_bound','primal_infeasibility']){
+          record[field]=numberField(data.certificates[key]?.[field],'LP 证书 '+key+' '+field);
+        }
+        certificates[key]=record;
+      }
+    }
     if(data.scenario){scene=normalizeScene(data.scenario);method=data.method;if(!['heuristic_lp','rl'].includes(method))throw Error('结果包方法需填写 heuristic_lp 或 rl。');}
   }else if(ext==='csv')layout=objects(csvRows(await file.text()));
   else if(ext==='zip'){
@@ -289,16 +315,38 @@ async function readResultFile(file){
   let replay=null;
   if(trace!=null){
     if(method!=='rl'||!scene||!Array.isArray(trace.slots)||trace.slots.length!==after.length)throw Error('推理回放与全厂设备数不一致。');
+    if(selection!=null&&!['initial','policy'].includes(selection))throw Error('推荐方案来源无效。');
+    if(selection==='initial'&&!policy)throw Error('保留输入的结果包须附带 PPO 候选布局，才能回放真实动作。');
+    if((policy||after).some(row=>row.new_slot===''))throw Error('推理回放的每台设备须有明确的目标槽位编号。');
     const bySlot=new Map((policy||after).map(row=>[Number(row.new_slot),row])),n=after.length;
     if(policy&&(policy.length!==n||policy.some(r=>!slotByName.has(r.equipment_name))))throw Error('候选布局的设备清单不完整。');
     if(bySlot.size!==n||new Set(trace.slots).size!==n||trace.slots.some(i=>!Number.isInteger(i)||i<0||i>=n||!bySlot.has(i)))throw Error('回放必须按真实动作逐一填满每个槽位。');
     const automatic=trace.automatic_steps||[];
-    if(!Array.isArray(automatic)||automatic.some(i=>!Number.isInteger(i)||i<0||i>=n))throw Error('回放的自动放置步号无效。');
+    if(!Array.isArray(automatic)||new Set(automatic).size!==automatic.length||automatic.some(i=>!Number.isInteger(i)||i<0||i>=n))throw Error('回放的自动放置步号无效。');
     if(Number.isInteger(trace.cycle))source='PPO · 第 '+trace.cycle+' 轮检查点';
+    if(candidates.length){
+      const picked=candidates.find(c=>c.selected_for_replay);
+      if(picked.cycle!==trace.cycle||metrics.policy_cost===undefined||Math.abs(picked.cost-metrics.policy_cost)>Math.max(0.01,1e-9*Math.abs(picked.cost)))throw Error('选中候选的轮次或成本与回放记录不一致。');
+      if(['checkpoint_sha256','mode','seed'].some(k=>Object.hasOwn(trace,k)&&trace[k]!==picked[k]))throw Error('回放的检查点、动作模式或种子与选中候选不一致。');
+      source='PPO · '+candidateName(picked);
+    }
     replay={rows:trace.slots.map(slot=>bySlot.get(slot)),automatic:new Set(automatic),
       cycle:Number.isInteger(trace.cycle)?trace.cycle:null,checkpoint:typeof trace.checkpoint==='string'?trace.checkpoint:''};
   }
   if(reference&&(reference.length!==after.length||reference.some(r=>!slotByName.has(r.equipment_name))))throw Error('输入布局的设备清单不完整。');
   const before=reference||(scene?.initial_layout?scene.initial_layout.map(r=>({...slotByName.get(r.equipment_name),...r})):scene?DB.plant.slots:null);
-  return {kind:'external',title:replay?(selection==='initial'?'本次推荐保留输入布局':'PPO 推理布局'):'导入的设备布局',source,replay,after,before,policy,selection,plant:!!scene,scene,method,metrics};
+  if(replay&&selection&&metrics.policy_moved===undefined){
+    const candidate=policy||after;
+    if(candidate.every(row=>row.original_slot!==''))metrics.policy_moved=candidate.filter(row=>Number(row.original_slot)!==Number(row.new_slot)).length;
+  }
+  if(replay&&selection&&metrics.changed_group_slots===undefined){
+    const position=row=>row.x.toFixed(2)+','+row.y.toFixed(2);
+    const groupAt=new Map(before.map(row=>[position(row),str(row.tool_group).toLowerCase()]));
+    const candidate=policy||after;
+    if(candidate.every(row=>groupAt.get(position(row))&&row.tool_group)){
+      metrics.changed_group_slots=candidate.filter(row=>groupAt.get(position(row))!==row.tool_group.toLowerCase()).length;
+    }
+  }
+  const title=selection==='initial'?'推荐保留输入布局':selection==='policy'?'推荐采用 PPO 布局':replay?'PPO 推理布局':'导入的设备布局';
+  return {kind:'external',title,source,replay,after,before,policy,selection,device,certificates,candidates,plant:!!scene,scene,method,metrics};
 }

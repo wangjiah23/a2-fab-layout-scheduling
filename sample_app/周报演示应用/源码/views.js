@@ -36,14 +36,14 @@ function inputView(host,s,local=false){
   }chooser.onchange=draw;draw();
 }
 function layoutTable(host,result,inspect){
-  const header=el('div','table-tools'),label=el('b','table-title','设备明细'),tools=el('div','tools'),q=el('input');
+  const header=el('div','table-tools'),label=el('b','table-title',result.selection?'推荐布局设备明细':'设备明细'),tools=el('div','tools'),q=el('input');
   q.type='search';q.placeholder='搜索设备、设备组或 Bay';q.setAttribute('aria-label','搜索设备');
-  tools.append(q,btn('导出布局 CSV',()=>{
+  tools.append(q,btn(result.selection?'导出推荐布局 CSV':'导出布局 CSV',()=>{
     const cols=['equipment_name','tool_group','bay','x','y','width','height','original_slot','new_slot'];
     download('设备布局.csv',asCsv(result.after,cols),'text/csv;charset=utf-8');
   }));header.append(label,tools);host.append(header);
   const wrap=el('div','tablewrap'),table=el('table'),head=el('thead'),hrow=el('tr'),body=el('tbody');
-  for(const title of ['设备编号','设备组','参考 Bay','结果 Bay','X','Y','定位'])hrow.append(el('th','',title));
+  for(const title of ['设备编号','设备组',result.selection?'输入 Bay':'参考 Bay',result.selection?'推荐 Bay':'结果 Bay','X','Y','定位'])hrow.append(el('th','',title));
   head.append(hrow);table.append(head,body);wrap.append(table);host.append(wrap);
   const foot=el('div','table-footer'),status=el('small'),prev=btn('上一页',()=>{page--;draw();}),next=btn('下一页',()=>{page++;draw();});
   foot.append(status,prev,next);host.append(foot);
@@ -74,32 +74,49 @@ function replayView(host){
   function toggle(){if(timer===null)start();else stop();}
   slider.oninput=()=>{stop();index=Number(slider.value);show();};speed.onchange=()=>{if(timer!==null)start();};show();return stop;
 }
-function chartView(host){
-  const data=DB.rl.curve;
+function chartView(host,result=null){
+  const training=result?JSON.parse($('ppo-training').textContent):null;
+  const data=training?training.map(([n,,mean])=>[n,mean*100]):DB.rl.curve;
+  const first=data[0][0],last=data.at(-1)[0];
   const top=el('div','viewtop'),tools=el('div','tools'),epoch=el('select');epoch.setAttribute('aria-label','选择评估轮次');
-  for(const [n] of data)epoch.append(option(n,'第 '+n+' 轮'));epoch.value='95';
-  tools.append(epoch,btn('导出曲线 CSV',()=>download('RL_训练评估.csv',asCsv(data.map(([epoch,reduction_pct])=>({epoch,reduction_pct})),['epoch','reduction_pct']),'text/csv;charset=utf-8')));
-  top.append(el('b','toolbar-title','相对原布局的运输成本降幅'),tools);host.append(top);
-  const cv=el('canvas','chartcanvas');cv.setAttribute('aria-label','每五轮评估的运输成本降幅');host.append(cv);
+  if(training)epoch.setAttribute('aria-label','选择 PPO 训练轮次');
+  for(const [n] of data)epoch.append(option(n,'第 '+n+' 轮'));epoch.value=training?String(last):'95';
+  tools.append(epoch,btn('导出曲线 CSV',()=>{
+    if(training){
+      const rows=training.map(([cycle,episodes,mean_return])=>({cycle,episodes,mean_return}));
+      download('PPO_300轮训练采样.csv',asCsv(rows,['cycle','episodes','mean_return']),'text/csv;charset=utf-8');
+    }else download('DQN_训练评估.csv',asCsv(data.map(([epoch,reduction_pct])=>({epoch,reduction_pct})),['epoch','reduction_pct']),'text/csv;charset=utf-8');
+  }));
+  const title=training?'PPO 训练采样 · 每轮平均运输成本降幅':'Double DQN · 相对原布局的运输成本降幅';
+  top.append(el('b','toolbar-title',title),tools);host.append(top);
+  if(training)host.append(el('p','details-caption','训练使用基准订单。每个点取该轮 64 份采样布局相对原厂布局的平均降幅。第 300 轮为 '+data.at(-1)[1].toFixed(2)+'%，累计 '+fmt(training.at(-1)[1])+' 份布局。本次订单的推理成本见“指标对照”。'));
+  const cv=el('canvas','chartcanvas');cv.setAttribute('aria-label',title);host.append(cv);
   const note=el('p','details-caption');host.append(note);let graph=null;
   function draw(){
     const W=cv.clientWidth,H=cv.clientHeight;if(!W||!H)return;const d=Math.min(devicePixelRatio||1,2);
     cv.width=Math.round(W*d);cv.height=Math.round(H*d);const c=cv.getContext('2d');c.scale(d,d);
-    const L=54,R=W-23,T=24,B=H-38,last=data.at(-1)[0],min=Math.min(0,Math.floor(Math.min(...data.map(p=>p[1]))/5)*5),max=Math.max(20,Math.ceil(Math.max(...data.map(p=>p[1]))/5)*5);
-    const x=n=>L+(R-L)*n/last,y=v=>B-(B-T)*(v-min)/(max-min);
+    const L=54,R=W-23,T=24,B=H-38,interval=training ? 0.5 : 5;
+    const values=data.map(p=>p[1]);
+    const lo=Math.floor(Math.min(...values)/interval)*interval,hi=Math.ceil(Math.max(...values)/interval)*interval;
+    const min=training?lo:Math.min(0,lo),max=training?Math.max(lo+interval,hi):Math.max(20,hi);
+    const x=n=>L+(R-L)*(n-first)/(last-first),y=v=>B-(B-T)*(v-min)/(max-min);
     c.font='11px Consolas, monospace';c.textAlign='right';
-    for(let v=min;v<=max;v+=5){c.strokeStyle='#dee7df';c.beginPath();c.moveTo(L,y(v));c.lineTo(R,y(v));c.stroke();c.fillStyle='#64776c';c.fillText(v+'%',L-8,y(v)+3);}
-    c.textAlign='center';for(const n of [0,50,100,150,200,250,last]){c.fillStyle='#64776c';c.fillText(n,x(n),B+18);}
+    for(let v=min;v<=max;v+=interval){c.strokeStyle='#dee7df';c.beginPath();c.moveTo(L,y(v));c.lineTo(R,y(v));c.stroke();c.fillStyle='#64776c';c.fillText(v+'%',L-8,y(v)+3);}
+    c.textAlign='center';for(const n of [first,50,100,150,200,250,last]){c.fillStyle='#64776c';c.fillText(n,x(n),B+18);}
     c.beginPath();data.forEach(([n,v],i)=>{if(i===0)c.moveTo(x(n),y(v));else c.lineTo(x(n),y(v));});
     c.lineWidth=2.2;c.strokeStyle='#187a62';c.stroke();
-    for(const [n,v] of data){c.fillStyle='#36876d';c.beginPath();c.arc(x(n),y(v),2.2,0,Math.PI*2);c.fill();}
+    if(!training)for(const [n,v] of data){c.fillStyle='#36876d';c.beginPath();c.arc(x(n),y(v),2.2,0,Math.PI*2);c.fill();}
     const [n,v]=data.find(p=>p[0]===Number(epoch.value))||data[0];
     c.strokeStyle='#b78439';c.lineWidth=1;c.setLineDash([4,4]);c.beginPath();c.moveTo(x(n),T);c.lineTo(x(n),B);c.stroke();c.setLineDash([]);
     c.beginPath();c.arc(x(n),y(v),5,0,Math.PI*2);c.fillStyle='#dc963e';c.fill();
-    note.textContent='第 '+n+' 轮相对原布局下降 '+v.toFixed(2)+'%。曲线含 '+data.length+' 个无探索评估点，每 5 轮记录一次。';
-    graph={L,R,last};
+    note.textContent=training?'第 '+n+' 轮 · 训练采样平均降幅 '+v.toFixed(2)+'% · 累计 '+fmt(training[n-1][1])+' 份布局。':'第 '+n+' 轮相对原布局下降 '+v.toFixed(2)+'%。曲线含 '+data.length+' 个无探索评估点，每 5 轮记录一次。';
+    graph={L,R};
   }
-  epoch.onchange=draw;cv.onclick=e=>{if(!graph)return;const n=Math.max(0,Math.min(graph.last,Math.round(((e.clientX-cv.getBoundingClientRect().left-graph.L)/(graph.R-graph.L))*graph.last/5)*5));epoch.value=String(n);draw();};
+  epoch.onchange=draw;cv.onclick=e=>{
+    if(!graph)return;
+    const target=first+(last-first)*(e.clientX-cv.getBoundingClientRect().left-graph.L)/(graph.R-graph.L);
+    epoch.value=String(data.reduce((a,b)=>Math.abs(b[0]-target)<Math.abs(a[0]-target)?b:a)[0]);draw();
+  };
   const ob=new ResizeObserver(draw);ob.observe(cv);draw();return ()=>ob.disconnect();
 }
 function localFlow(host){

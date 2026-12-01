@@ -46,11 +46,30 @@ def initial_permutation(rows, equipment):
     return layout
 
 
+def retain_interchangeable_machines(initial, proposal, groups):
+    """Realize a compatible policy layout with the fewest physical machine moves.
+
+    Both layouts fit the same slot footprints. A machine may stay exactly when
+    the slot retains its process group. Swapping its ID with the current owner
+    preserves both group and footprint, and cannot displace an earlier fixed ID.
+    """
+    placement = proposal.copy()
+    location = np.argsort(placement)
+    stay = (groups[initial] == groups[proposal]) & (initial != proposal)
+    for slot in np.flatnonzero(stay):
+        desired, current = initial[slot], placement[slot]
+        other = location[desired]
+        placement[slot], placement[other] = desired, current
+        location[desired], location[current] = slot, other
+    return placement
+
+
 def apply_scenario(lp, scene):
     """Rebuild routes, LP capacities, directed flow weights and GCN features in memory."""
     meta, data = lp.meta, lp.data
     groups = group_index(meta)
     original = lp.operations
+    scale_mask = original.get("piece_scaled")
     # The release publishes its product offsets in the original part-table order.
     catalog = {}
     for i, part in enumerate(meta["demands"]):
@@ -58,7 +77,7 @@ def apply_scenario(lp, scene):
         catalog["r_" + part.removeprefix("part_")] = (
             original["group_ids"][lo:hi],
             original["tau"][lo:hi],
-            original["piece_scaled"][lo:hi],
+            None if scale_mask is None else scale_mask[lo:hi],
         )
     new_routes = defaultdict(dict)
     for step in scene["new_routes"]:
@@ -91,6 +110,8 @@ def apply_scenario(lp, scene):
             continue
         g, tau, piece_scaled = catalog[route]
         pieces = product.get("pieces_per_lot", 25)
+        if pieces != 25 and piece_scaled is None and route not in new_routes:
+            raise ValueError("本厂工序文件缺少按片计时标记，须更新 operations.npz 才能更改每批片数。")
         if piece_scaled is not None and pieces != 25:
             tau = np.where(piece_scaled, tau * pieces / 25, tau)
         if offsets[-1] + len(g) > 30000:

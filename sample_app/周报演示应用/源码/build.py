@@ -3,6 +3,7 @@ import base64
 import csv
 import io
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -104,14 +105,24 @@ def rl_data():
 
 def render_html(data):
     html=(SRC/'shell.html').read_text(encoding='utf-8')
+    out=APP/'晶圆厂布局工作台.html'
+    curve=ROOT.parent/'rl/docs/ppo_cycle300_training.csv'
+    if curve.is_file():
+        rows=[[int(r['cycle']),int(r['episodes']),float(r['mean_return'])] for r in records(curve)]
+        if len(rows)!=300 or any(n!=i or total!=64*i or not math.isfinite(mean) for i,(n,total,mean) in enumerate(rows,1)):
+            raise ValueError('Expected all 300 cycles of the archived 64-layout PPO run')
+        training=pack(rows)
+    else:
+        embedded=re.search(r'<script id="ppo-training" type="application/json">(.*?)</script>',out.read_text(encoding='utf-8'),re.S)
+        if not embedded:raise FileNotFoundError(curve)
+        training=embedded[1]
     vals={'STYLE':(SRC/'style.css').read_text(encoding='utf-8'),
           'ZIP_LIB':(SRC/'jszip.min.js').read_text(encoding='utf-8'),
-          'DATA':data,
+          'DATA':data,'TRAINING':training,
           'MODEL':(SRC/'io.js').read_text(encoding='utf-8'),
           'MAP':(SRC/'map.js').read_text(encoding='utf-8'),
           'UI':'\n'.join((SRC/f).read_text(encoding='utf-8') for f in ['views.js','hosted.js','app.js'])}
     for k,v in vals.items():html=html.replace('<!-- '+k+' -->',v)
-    out=APP/'晶圆厂布局工作台.html'
     newline='\r\n' if out.is_file() and b'\r\n' in out.read_bytes()[:100] else '\n'
     out.write_bytes(html.replace('\n',newline).encode('utf-8'))
     return out
@@ -151,13 +162,22 @@ def main():
                  rawCsv=b64(raw_layout))
     out=render_html(pack(archive).replace('<','\\u003c'))
     package=ROOT/'周报演示应用_离线版.zip'
-    source_files=['hosted.js','app.js','build.py','io.js','JSZip-LICENSE.md','jszip.min.js','map.js','shell.html','style.css','views.js']
-    examples=['01_基准生产场景.xlsx','02_产品配比变化.xlsx','03_启发式全厂布局.csv','04_启发式离线结果包.json','05_订单.txt']
-    with ZipFile(package,'w',ZIP_DEFLATED,compresslevel=6) as z:
-        for path in [out,APP/'周报演示与导入说明.md',*[EXAMPLES/f for f in examples],*[SRC/f for f in source_files]]:
-            z.write(path,'周报演示应用/'+path.relative_to(APP).as_posix())
+    package_offline(package)
     print(out.name,out.stat().st_size,'bytes',len(archive['rl']['frames']),'replay frames')
     print(package.name,package.stat().st_size,'bytes')
+
+
+def package_offline(destination):
+    files=[APP/'晶圆厂布局工作台.html', APP/'周报演示与导入说明.md']
+    files.extend(sorted(p for p in EXAMPLES.iterdir() if p.is_file() and not p.name.startswith('.')))
+    files.extend(sorted(p for p in SRC.iterdir() if p.suffix in {'.js','.py','.css','.md','.html'}))
+    with ZipFile(destination,'w',ZIP_DEFLATED,compresslevel=6) as bundle:
+        for path in files:
+            bundle.write(path, '周报演示应用/'+path.relative_to(APP).as_posix())
+        for name in ('ppo_cycle300_training.csv','ppo_cycle300_training.png'):
+            chart=ROOT.parent/'rl/docs'/name
+            if chart.is_file():
+                bundle.write(chart,'周报演示应用/训练曲线/'+name)
 
 
 if __name__=='__main__':
@@ -166,5 +186,9 @@ if __name__=='__main__':
         data=re.search(r'<script id="archive" type="application/json">(.*?)</script>',existing,re.S)
         if not data:raise ValueError('Embedded course archive missing')
         render_html(data[1])
-    else:
+    elif len(sys.argv)==3 and sys.argv[1]=='--package':
+        package_offline(Path(sys.argv[2]))
+    elif len(sys.argv)==1:
         main()
+    else:
+        raise SystemExit('Usage: build.py [--ui-only | --package OUTPUT.zip]')

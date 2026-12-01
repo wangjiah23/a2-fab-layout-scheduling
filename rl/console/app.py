@@ -10,17 +10,19 @@ import secrets
 import shutil
 import signal
 import subprocess
+from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 RL = Path(__file__).resolve().parents[1]
 WORKBENCH = RL.parent / "sample_app/周报演示应用/晶圆厂布局工作台.html"
+ARTIFACTS = ("result.json", "simulation-input.zip")
 Identifier = Annotated[str, Field(min_length=1, max_length=180)]
 Number = Annotated[float, Field(strict=True, allow_inf_nan=False)]
 
@@ -78,6 +80,10 @@ def write(path, value):
     tmp.replace(path)
 
 
+def has_results(job):
+    return all((job / name).is_file() for name in ARTIFACTS)
+
+
 def select_gpu():
     """Pick the idle compute GPU with most headroom, otherwise run on CPU."""
     try:
@@ -93,15 +99,21 @@ def select_gpu():
         occupied = {s.strip() for s in query("--query-compute-apps=gpu_uuid")}
         candidates = []
         for row in query("--query-gpu=uuid,memory.free,utilization.gpu"):
-            uuid, free, load = [f.strip() for f in row.split(",")]
-            if uuid not in occupied and int(free) >= 3072 and int(load) < 20:
-                candidates.append((int(free), uuid))
+            try:
+                uuid, free, load = [f.strip() for f in row.split(",")]
+                free_mib, percent = int(free), int(load)
+            except ValueError:
+                continue
+            if uuid not in occupied and free_mib >= 3072 and percent < 20:
+                candidates.append((free_mib, uuid))
         return max(candidates)[1] if candidates else ""
-    except (OSError, ValueError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError):
         return ""
 
 
-async def run_job(job, python, checkpoint):
+async def run_job(job, python, checkpoint, fallback_checkpoint=None, sample_seed=None):
+    for name in ("progress.json", "error.json", *ARTIFACTS):
+        (job / name).unlink(missing_ok=True)
     write(job / "state.json", {"status": "running"})
     device = await asyncio.to_thread(select_gpu)
     paths = sorted(python.parent.parent.glob("lib/python*/site-packages/nvidia/*/lib"))
@@ -117,8 +129,8 @@ async def run_job(job, python, checkpoint):
     }
     cmd = [
         str(python),
-        "-m",
-        "smat_rl.infer_scene",
+        str(Path(__file__).with_name("launch_solver.py")),
+        str(os.getpid()),
         "--job",
         str(job),
         "--checkpoint",
@@ -126,6 +138,10 @@ async def run_job(job, python, checkpoint):
         "--device",
         "cuda" if device else "cpu",
     ]
+    if fallback_checkpoint is not None:
+        cmd.extend(["--fallback-checkpoint", str(fallback_checkpoint)])
+    if sample_seed is not None:
+        cmd.extend(["--sample-seed", str(sample_seed)])
     with (job / "solver.log").open("ab") as log:
         proc = await asyncio.create_subprocess_exec(
             *cmd, cwd=RL, env=env, stdout=log, stderr=log, start_new_session=True
@@ -139,7 +155,7 @@ async def run_job(job, python, checkpoint):
                 except ProcessLookupError:
                     pass
                 await proc.wait()
-    if proc.returncode or not (job / "result.json").is_file():
+    if proc.returncode or not has_results(job):
         detail = (
             json.loads((job / "error.json").read_bytes())["detail"]
             if (job / "error.json").is_file()
@@ -150,36 +166,52 @@ async def run_job(job, python, checkpoint):
         write(job / "state.json", dict(status="completed"))
 
 
-def build_app(state, python, checkpoint):
+def build_app(state, python, checkpoint, fallback_checkpoint=None, sample_seed=None):
+    if sample_seed is not None and (type(sample_seed) is not int or not -(2**63) <= sample_seed < 2**64):
+        raise ValueError("采样种子超出 PyTorch 允许的整数范围。")
     state = state.resolve()
-    queue = asyncio.Queue(maxsize=8)
 
-    async def work():
+    async def work(pending, wake):
         while True:
-            job = await queue.get()
+            if not pending:
+                wake.clear()
+                await wake.wait()
+            job = pending.popleft()
             try:
-                await run_job(job, python, checkpoint)
+                await run_job(job, python, checkpoint, fallback_checkpoint, sample_seed)
             except asyncio.CancelledError:
-                write(job / "state.json", dict(status="failed", detail="服务已停止，可重新提交。"))
+                write(job / "state.json", {"status": "completed" if has_results(job) else "queued"})
                 raise
             except Exception as exc:
                 logging.exception("Solver job %s failed", job.name)
                 detail = "本次求解超过 20 分钟。" if isinstance(exc, TimeoutError) else "求解服务暂时不可用。"
                 write(job / "state.json", dict(status="failed", detail=detail))
-            finally:
-                queue.task_done()
 
     @asynccontextmanager
-    async def lifespan(_):
+    async def lifespan(app):
         import fcntl
 
         state.mkdir(parents=True, exist_ok=True, mode=0o700)
         with (state / "service.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            for p in state.glob("*/state.json"):
-                if json.loads(p.read_bytes())["status"] in ("queued", "running"):
-                    write(p, dict(status="failed", detail="服务已重启，可重新提交。"))
-            runner = asyncio.create_task(work())
+            waiting = []
+            for path in state.glob("*/state.json"):
+                job = path.parent
+                if not re.fullmatch(r"[0-9a-f]{40}", job.name):
+                    continue
+                try:
+                    status = json.loads(path.read_bytes())["status"]
+                    if status in ("queued", "running"):
+                        if has_results(job):
+                            write(path, {"status": "completed"})
+                        else:
+                            waiting.append(((job / "request.json").stat().st_mtime_ns, job))
+                            write(path, {"status": "queued"})
+                except (ValueError, KeyError, TypeError, FileNotFoundError):
+                    write(path, dict(status="failed", detail="任务记录不完整，请重新提交。"))
+            app.state.pending = deque(job for _, job in sorted(waiting))
+            app.state.wake = asyncio.Event()
+            runner = asyncio.create_task(work(app.state.pending, app.state.wake))
             try:
                 yield
             finally:
@@ -205,7 +237,7 @@ def build_app(state, python, checkpoint):
 
     @app.post("/api/jobs", status_code=202)
     async def submit(request: Request):
-        if request.headers.get("content-type", "").split(";")[0] != "application/json":
+        if request.headers.get("content-type", "").partition(";")[0].strip().lower() != "application/json":
             raise HTTPException(415, "请提交 fab-job-v1 JSON。")
         raw = bytearray()
         async for chunk in request.stream():
@@ -218,13 +250,18 @@ def build_app(state, python, checkpoint):
             first = exc.errors(include_input=False)[0]
             field = ".".join(map(str, first["loc"]))
             raise HTTPException(422, f"场景字段 {field or 'JSON'} 格式错误：{first['msg']}") from None
-        if queue.full() or shutil.disk_usage(state).free < 512 * 1024**2:
+        if len(app.state.pending) >= 8 or shutil.disk_usage(state).free < 512 * 1024**2:
             raise HTTPException(503, "求解队列或磁盘暂时已满，请稍后提交。")
         job = state / secrets.token_hex(20)
         job.mkdir(mode=0o700)
-        write(job / "request.json", task.model_dump(by_alias=True, exclude_none=True))
-        write(job / "state.json", {"status": "queued"})
-        queue.put_nowait(job)
+        try:
+            write(job / "request.json", task.model_dump(by_alias=True, exclude_none=True))
+            write(job / "state.json", {"status": "queued"})
+        except OSError:
+            shutil.rmtree(job, ignore_errors=True)
+            raise HTTPException(503, "暂时无法保存任务，请稍后提交。") from None
+        app.state.pending.append(job)
+        app.state.wake.set()
         return {"id": job.name}
 
     def job_for(key):
@@ -233,9 +270,12 @@ def build_app(state, python, checkpoint):
         return state / key
 
     @app.get("/api/jobs/{key}")
-    def status(key: str):
+    async def status(key: str, response: Response):
         job = job_for(key)
+        response.headers["Cache-Control"] = "private, no-store"
         view = json.loads((job / "state.json").read_bytes())
+        if view["status"] == "queued" and job in app.state.pending:
+            view["queue_position"] = app.state.pending.index(job) + 1
         if view["status"] == "running" and (job / "progress.json").is_file():
             view.update(json.loads((job / "progress.json").read_bytes()))
         return view
@@ -243,12 +283,12 @@ def build_app(state, python, checkpoint):
     @app.get("/api/jobs/{key}/{artifact}")
     def result(key: str, artifact: str):
         job = job_for(key)
-        if artifact == "request.json":
-            return FileResponse(job / artifact, headers={"Cache-Control": "private, no-store"})
-        if artifact not in ("result.json", "simulation-input.zip"):
+        if artifact not in ("request.json", *ARTIFACTS):
             raise HTTPException(404)
-        if json.loads((job / "state.json").read_bytes())["status"] != "completed":
+        if artifact in ARTIFACTS and json.loads((job / "state.json").read_bytes())["status"] != "completed":
             raise HTTPException(409, "任务尚未完成。")
+        if not (job / artifact).is_file():
+            raise HTTPException(410, "任务文件已不可用，请重新提交。")
         return FileResponse(job / artifact, filename=artifact, headers={"Cache-Control": "private, no-store"})
 
     return app
@@ -257,6 +297,8 @@ def build_app(state, python, checkpoint):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--checkpoint", type=Path, required=True)
+    p.add_argument("--fallback-checkpoint", type=Path, help="可选的第二份已验证 PPO 权重")
+    p.add_argument("--sample-seed", type=int, help="主权重额外采样一次使用的固定种子")
     p.add_argument("--python", type=Path, default=RL / ".venv/bin/python")
     p.add_argument("--state", type=Path, default=Path.home() / ".local/share/a2-workbench/jobs")
     p.add_argument("--host", default="127.0.0.1")
@@ -264,9 +306,17 @@ if __name__ == "__main__":
     opt = p.parse_args()
     if not opt.checkpoint.is_file() or not os.access(opt.python, os.X_OK):
         p.error("请指定已部署的 PPO 权重和 RL Python 环境。")
+    if opt.fallback_checkpoint is not None and not opt.fallback_checkpoint.is_file():
+        p.error("第二份 PPO 权重不存在。")
     os.umask(0o077)
     uvicorn.run(
-        build_app(opt.state, Path(os.path.abspath(opt.python)), opt.checkpoint.resolve()),
+        build_app(
+            opt.state,
+            Path(os.path.abspath(opt.python)),
+            opt.checkpoint.resolve(),
+            opt.fallback_checkpoint.resolve() if opt.fallback_checkpoint is not None else None,
+            opt.sample_seed,
+        ),
         host=opt.host,
         port=opt.port,
         access_log=False,

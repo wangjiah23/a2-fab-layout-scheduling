@@ -173,9 +173,10 @@ class GroupPPOTests(unittest.TestCase):
             self.assertEqual(int(optimizer.state[network.critic[0].weight]["step"]), 16)
             self.assertLess(diagnostics["initial_ratio_max_error"], 1e-4)
             self.assertGreater(network.critic[0].weight.grad[:, -cache.shape[2] :].abs().sum().item(), 0.0)
-        # Compare gradients at identical weights, before Adam amplifies FP32 rounding.
+        # Microbatches of 2 and 8 use different FP32 accumulation orders. Near
+        # zero, bound their absolute drift separately from their relative error.
         self.assertEqual(len(first_gradients), 2)
-        torch.testing.assert_close(*first_gradients, rtol=1e-5, atol=1e-7)
+        torch.testing.assert_close(*first_gradients, rtol=1e-5, atol=4 * torch.finfo(torch.float32).eps)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,8 @@
 'use strict';
-const hosted=['http:','https:'].includes(location.protocol);
+let hosted=false;
 const baseline=normalizeScene(DB.scene),changed=normalizeScene(DB.changed);
 const baselineKey=sceneKey(baseline),externalRegistry=new Map();
+const trainingCheckpoint='9c9e8b61db495f98ec0ab3e1f7746863591718ace88c0b5c74cfc4d994e4c432';
 const cases=new Map([
   ['baseline',{label:'LVHM · 全厂基准',scene:baseline}],
   ['local',{label:'A2 / A3 · 局部验证',local:true,scene:baseline}],
@@ -14,7 +15,7 @@ const initialResult={
   kind:'e3',title:'全厂设备布局',method:'heuristic_lp',source:'第七周 · E3 全厂启发式实验',
   plant:true,scene:baseline,before:DB.plant.slots,after:DB.e3.layout.map(r=>({...r,area:slotByName.get(r.equipment_name).area})),metrics:DB.e3.metrics
 };
-const rlResult={kind:'rl',title:'强化学习布局回放',method:'rl',source:'期中汇报 · 第 19、20 页',scene:baseline};
+const rlResult={kind:'rl',title:'Double DQN 训练与布局回放',method:'rl',source:'期中汇报 · 原槽位 Double DQN',scene:baseline};
 function localRow(s,original){
   const group=original?s.original_group:s.optimized_group;
   return {equipment_name:original?s.old_equipment:s.new_equipment,tool_group:group,area:familyArea(group),
@@ -42,7 +43,11 @@ function modal(title,content){
 }
 function section(body,title,text){body.append(el('h3','',title),el('p','',text));}
 function fact(key,value){const row=el('div');row.append(el('span','',key),el('b','',value));return row;}
-function firstTab(r){return !r?'pending':r.kind==='rl'||r.replay?'replay':'map';}
+function firstTab(r){
+  if(!r)return 'pending';
+  if(r.selection==='initial')return 'map';
+  return r.kind==='rl'||r.replay?'replay':'map';
+}
 function addCase(key,c){
   cases.set(key,c);$('cases').append(option(key,c.label));return key;
 }
@@ -70,8 +75,9 @@ function switches(){
     row.append(radio,el('span','',methodLabel(m)),el('small','',hosted&&m==='rl'&&!c.local?'在线求解':available?'已归档':'待求解'));host.append(row);
   }
   if(c.standalone)host.append(el('p','muted','独立布局文件'));
-  const ready=!!findResult(c,method);
-  $('loadResult').disabled=!ready||!!c.standalone;$('loadResult').textContent=ready?'查看离线结果  →':'暂无离线结果';
+  const saved=findResult(c,method);
+  $('loadResult').disabled=!saved||!!c.standalone;
+  $('loadResult').textContent=saved?.kind==='rl'?'查看历史 Double DQN':saved?.job?'查看本次结果':saved?'查看离线结果  →':'暂无离线结果';
   $('rlRemote').hidden=!onlineAvailable();
   $('exportJob').hidden=!!(c.standalone||c.local);$('showInputs').disabled=!!c.standalone;
   $('inputFacts').replaceChildren();
@@ -95,9 +101,9 @@ function metrics(){
   }
   if(r.local){box.append(metric('区域相关成本降幅',m.cost_reduction_pct.toFixed(2),'%',true),metric('区域机位','48','个'),metric('设备组变化的机位','6','个'),metric('区域加工工序','59','道'));return;}
   if(m.optimized_cost!==undefined){
-    const objective=m.cost_reduction_pct===undefined?metric('推荐运输成本',fmt(m.optimized_cost,2),'',true):metric('运输成本降幅',grade(m.cost_reduction_pct),'%',true);
+    const objective=m.cost_reduction_pct===undefined?metric('推荐运输成本',fmt(m.optimized_cost,2),'',true):metric(r.selection?'推荐方案成本降幅':'运输成本降幅',grade(m.cost_reduction_pct),'%',true);
     box.append(objective,metric('布局设备',fmt(r.after.length),'台'));
-    if(m.moved!==undefined)box.append(metric('调整机位的设备',fmt(m.moved),'台'));
+    if(m.moved!==undefined)box.append(metric(r.selection?'推荐搬迁设备':'调整机位的设备',fmt(m.moved),'台'));
     if(m.elapsed_sec!==undefined)box.append(metric(r.replay?'推理及 LP 耗时':'离线求解耗时',grade(m.elapsed_sec),'秒'));
   }else{
     box.append(metric('导入设备',fmt(r.after.length),'台',true),metric('文件中的 Bay',new Set(r.after.map(e=>e.bay).filter(Boolean)).size,'个'),
@@ -113,30 +119,61 @@ function onlineAvailable(){return hosted&&method==='rl'&&!chosen().local&&!chose
 function layoutTabs(){
   const c=chosen(),r=result;if(!r)return [['pending','场景状态'],['inputs','输入数据']];
   if(r.kind==='rl')return [['replay','布局回放'],['chart','训练评估'],['inputs','输入数据']];
-  const list=[['map','布局视图'],['table','设备明细']];
-  if(r.replay)list.unshift(['replay','推理回放']);
+  const list=[['map',r.selection?'推荐布局':'布局视图'],['table','设备明细']];
+  if(r.replay)list.push(['replay','PPO 候选回放']);
+  if(r.candidates?.some(c=>c.checkpoint_sha256===trainingCheckpoint))list.push(['training','PPO 训练曲线']);
   if(r.local)list.push(['flow','加工与物流']);
   if(r.metrics?.reference_cost!==undefined||r.metrics?.optimized_cost!==undefined)list.push(['metrics','指标对照']);
   if(!c.standalone)list.push(['inputs','输入数据']);return list;
 }
 function showMetrics(host,r){
   const m=r.metrics,local=!!r.local,top=el('div','viewtop');
-  top.append(el('b','toolbar-title',local?'区域相关运输成本':'全厂运输成本'),el('span','preset-tag','模型目标值'));host.append(top);
+  top.append(el('b','toolbar-title',local?'区域相关运输成本':'全厂运输成本'),el('span','preset-tag',r.selection?'同一订单 · 成本越低越好':'模型目标值'));host.append(top);
   const bars=el('div','costbars');
-  for(const [label,k] of [['参考布局','reference_cost'],['优化布局','optimized_cost']]){
+  const showCandidate=r.selection&&m.policy_cost!==undefined;
+  const multiple=r.candidates?.length>1;
+  const policyLabel=multiple?'最佳 PPO 候选':'PPO 候选';
+  const entries=showCandidate?[['输入布局','reference_cost'],[policyLabel,'policy_cost']]:[['参考布局','reference_cost'],['优化布局','optimized_cost']];
+  const scale=Math.max(...entries.map(([,key])=>m[key]||0))||1;
+  for(const [label,k] of entries){
     const row=el('div','barrow'),track=el('div','bartrack'),bar=el('i'),v=el('b','',m[k]===undefined?'未提供':fmt(m[k],2));
-    bar.style.width=m[k]===undefined?'0':Math.max(0,m[k]/(Math.max(m.reference_cost||0,m.optimized_cost||0)||1)*100)+'%';
-    if(k==='optimized_cost')bar.className='opt';track.append(bar);row.append(el('span','',label),track,v);bars.append(row);
+    bar.style.width=m[k]===undefined?'0':Math.max(0,m[k]/scale*100)+'%';
+    const selected=showCandidate?k===(r.selection==='initial'?'reference_cost':'policy_cost'):k==='optimized_cost';
+    if(selected)bar.className='opt';
+    track.append(bar);row.append(el('span','',label+(showCandidate&&selected?'（推荐）':'')),track,v);bars.append(row);
   }host.append(bars);
+  if(multiple){
+    host.append(el('h3','table-title certificate-title','本次评估的 '+r.candidates.length+' 个 PPO 候选'));
+    const choices=r.candidates.map(c=>{
+      const relative=m.reference_cost>0?(100*(1-c.cost/m.reference_cost)).toFixed(2)+'%':'—';
+      return [candidateName(c),fmt(c.cost,2),relative,c.selected_for_replay?'本次回放':'—'];
+    });
+    host.append(simpleTable(['策略与动作选择','运输 LP 成本','相对输入降幅','回放'],choices));
+  }
   const rows=[];
-  if(m.policy_cost!==undefined)rows.push(['PPO 候选成本',fmt(m.policy_cost,2),r.selection==='initial'?'已选用输入布局':'已选用 PPO 布局']);
+  if(r.selection)rows.push(['推荐布局运输成本',fmt(m.optimized_cost,2),r.selection==='initial'?'保留输入布局':'采用 PPO 候选的设备组布局']);
+  if(showCandidate&&m.reference_cost>0){
+    const difference=100*(m.policy_cost/m.reference_cost-1);
+    const change=difference>0?'增加 ':difference<0?'降低 ':'';
+    rows.push([policyLabel+'相对输入',change+grade(Math.abs(difference))+'%',multiple?'按本场景 LP 成本选出的候选':'两份布局使用同一订单和运输 LP']);
+  }
   if(m.reference_cost!==undefined&&m.optimized_cost!==undefined)rows.push(['运输成本减少量',fmt(m.reference_cost-m.optimized_cost,2),'使用实验记录中的原始目标单位']);
   if(m.cost_reduction_pct!==undefined)rows.push(['相对参考布局降幅',grade(m.cost_reduction_pct)+'%',local?'仅统计受区域决策影响的成本':'相对该次实验的参考布局']);
-  if(m.lp_count!==undefined)rows.push(['LP 调用次数',fmt(m.lp_count)+' 次','本次归档的运行统计']);
+  if(r.selection&&m.changed_group_slots!==undefined)rows.push(['候选换组机位',fmt(m.changed_group_slots)+' 个','同一物理机位上的设备组相对输入发生变化']);
+  if(r.selection&&m.policy_moved!==undefined)rows.push(['候选移动设备',fmt(m.policy_moved)+' 台','PPO 回放中设备编号相对输入更换机位']);
+  if(r.selection&&m.moved!==undefined)rows.push(['推荐搬迁设备',fmt(m.moved)+' 台','实施推荐布局时需更换机位的设备编号数']);
+  if(r.replay)rows.push(['实际放置',fmt(r.replay.rows.length)+' 步',fmt(r.replay.rows.length-r.replay.automatic.size)+' 步策略决策，'+fmt(r.replay.automatic.size)+' 步自动放置']);
+  if(r.device)rows.push(['策略推理设备',r.device,'运行策略网络时使用的计算设备']);
+  if(m.lp_count!==undefined)rows.push([r.replay?'终局 LP 评估':'LP 调用次数',fmt(m.lp_count)+' 次','本次求解记录']);
   if(m.elapsed_sec!==undefined)rows.push([r.replay?'推理及 LP 耗时':'离线求解耗时',grade(m.elapsed_sec)+' 秒',local?'MILP 主求解阶段':'来自本次运行记录']);
-  if(r.replay&&m.global_relative_gap_bound!==undefined)rows.push(['终局 LP 相对间隙上界',(m.global_relative_gap_bound*100).toExponential(2)+' %','终局运输 LP 的最优性证书']);
-  if(r.replay&&m.primal_infeasibility!==undefined)rows.push(['终局 LP 可行性残差',String(m.primal_infeasibility),'求解器报告的最大原始不可行量']);
+  if(r.replay&&!r.certificates&&m.global_relative_gap_bound!==undefined)rows.push(['终局 LP 相对间隙上界',(m.global_relative_gap_bound*100).toExponential(2)+' %','固定布局下运输分配成本的最优性证书']);
+  if(r.replay&&!r.certificates&&m.primal_infeasibility!==undefined)rows.push(['终局 LP 可行性残差',String(m.primal_infeasibility),'求解器报告的最大原始不可行量']);
   host.append(simpleTable(['指标','数值','口径'],rows));
+  if(r.certificates){
+    host.append(el('h3','table-title certificate-title','固定布局的运输 LP 证书'));
+    const values=[['输入布局',r.certificates.input],['PPO 候选',r.certificates.policy]];
+    host.append(simpleTable(['布局','成本下界','成本上界','相对间隙上界','可行性残差'],values.map(([label,q])=>[label,fmt(q.lower_bound,4),fmt(q.upper_bound,4),(q.relative_gap_bound*100).toExponential(2)+' %',String(q.primal_infeasibility)])));
+  }
   if(r.kind==='e3')host.append(el('p','details-caption','工厂轨道显示可用运输网络。本次 E3 归档含最终布局和汇总指标；逐工序加工与运输分配可在 A2 / A3 局部案例查看。'));
 }
 function showTab(id,focus=''){
@@ -157,10 +194,13 @@ function showTab(id,focus=''){
   else if(id==='map')cleanup=makeMap(host,r,focus);
   else if(id==='table')layoutTable(host,r,n=>showTab('map',n));
   else if(id==='replay'){
-    if(r.selection==='initial')host.append(el('p','placement-action','本次推荐保留输入布局。这里回放的是 PPO 生成的候选布局。'));
+    if(r.candidates?.length>1)host.append(el('p','placement-action','本次回放为 '+candidateName(r.candidates.find(c=>c.selected_for_replay))+'。服务按运输 LP 成本从 '+r.candidates.length+' 个 PPO 候选中选出该布局。'));
+    if(r.selection==='initial')host.append(el('p','placement-action','本次推荐保留输入布局。下图回放 PPO 实际生成的候选，可在“指标对照”比较两者成本。'));
+    if(r.selection==='policy'&&r.policy)host.append(el('p','placement-action','回放按 PPO 实际选出的设备编号执行。推荐布局保留同组同尺寸设备的可用原机位，以减少实施搬迁。'));
     cleanup=r.replay?makeMap(host,r,'',r.replay):replayView(host);
   }
   else if(id==='chart')cleanup=chartView(host);
+  else if(id==='training')cleanup=chartView(host,r);
   else if(id==='flow')localFlow(host);
   else if(id==='metrics')showMetrics(host,r);
   else if(id==='inputs')inputView(host,c.scene,!!c.local);
@@ -193,7 +233,7 @@ function exportJob(){
 function guide(){
   modal('使用指南',body=>{
     section(body,'查看归档','选择求解方法后点“查看离线结果”，可查看已有启发式实验或第 95 轮设备放置回放。');
-    section(body,'运行全厂 PPO','导入生产场景，按需更换起始布局，点击“开始求解”。服务使用已部署的 PPO 策略，并按本次订单重算两份布局的运输成本。结果可逐步回放或下载。');
+    section(body,'运行全厂 PPO','导入生产场景，按需更换起始布局，点击“开始求解”。服务按本次订单评估输入布局和 PPO 候选的运输成本。打开“指标对照”可查看每个候选的成绩，再回放选中候选的真实动作。');
     section(body,'切换生产输入','接受场景 XLSX、CSV、JSON 或 SMT2020 order.txt。订单按 E1 的稳态到达率折算为 7 天需求，需求缩放系数为 0.25。JSON 支持更改计划期和产能系数。');
     body.append(btn('下载基准场景 XLSX',()=>downloadTemplate('baseline')),btn('下载配比变化 XLSX',()=>downloadTemplate('changed')));
     if(hosted)body.append(jobDownload('下载 SMT2020 订单 TXT','/api/templates/order.txt'));
@@ -224,11 +264,12 @@ async function importScene(file){
     if(onlineAvailable())showTab('online');message('已导入 '+file.name+'。');
   }catch(e){if(seq===importSerial)message('导入场景失败。'+e.message,true);}
 }
-async function importResult(file,autoplay=false){
+async function importResult(file,autoplay=false,job=null){
   if(!file)return;const seq=++importSerial;
   try{
     const r=await readResultFile(file);if(seq!==importSerial)return;
     if(autoplay&&(tab!=='online'||!onlineAvailable()))return;
+    if(job)r.job=job;
     if(r.scene){
       const id=caseForScene(r.scene,file.name);externalRegistry.set(registryId(r.scene,r.method),r);
       chooseCase(id,r.method);result=r;if(r.replay)r.replay.autoplay=autoplay;tab=firstTab(r);render();message(r.replay?'已载入 '+r.replay.rows.length+' 步推理记录。':'已导入 '+file.name+'，完整布局已与该场景和方法关联。');
@@ -250,9 +291,24 @@ $('sceneFile').onchange=e=>{const f=e.target.files[0];e.target.value='';importSc
 $('resultFile').onchange=e=>{const f=e.target.files[0];e.target.value='';importResult(f);};
 const drop=$('uploadResult');drop.ondragover=e=>{e.preventDefault();drop.classList.add('drag');};drop.ondragleave=()=>drop.classList.remove('drag');
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove('drag');importResult(e.dataTransfer.files[0]);};
-if(hosted){
-  document.querySelector('.online').textContent='●  在线工作台';
-  chooseCase('baseline','rl');showTab('online');
-  const key=new URLSearchParams(location.search).get('job');
-  if(key&&/^[a-f0-9]{40}$/.test(key))restoreJob(key);
-}else render();
+async function startWorkbench(){
+  if(!['http:','https:'].includes(location.protocol)){render();return;}
+  const seq=importSerial,key=new URLSearchParams(location.search).get('job');
+  message('正在连接求解服务…');
+  try{
+    const response=await fetch('/api/input-schema',{cache:'no-store',signal:AbortSignal.timeout(6000)});
+    const schema=response.ok?await response.json():null;
+    hosted=schema?.properties?.schema?.const==='fab-job-v1';
+  }catch{hosted=false;}
+  if(seq!==importSerial){render();return;}
+  message();
+  if(hosted){
+    document.querySelector('.online').textContent='●  在线工作台';
+    chooseCase('baseline','rl');
+    if(key&&/^[a-f0-9]{40}$/.test(key))restoreJob(key);
+  }else{
+    render();
+    if(key)message('当前网址无法连接求解服务。可以刷新重试，或导入已下载的结果包查看回放。',true);
+  }
+}
+startWorkbench();

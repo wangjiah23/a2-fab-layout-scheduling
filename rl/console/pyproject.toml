@@ -5,6 +5,9 @@ description = "Hosted factory layout inference service"
 requires-python = ">=3.11,<3.15"
 dependencies = ["fastapi>=0.115,<1","uvicorn>=0.30,<1","pydantic>=2.10,<3"]
 
+[dependency-groups]
+test = ["httpx>=0.27,<0.29"]
+
 [tool.uv]
 package = false
 

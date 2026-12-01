@@ -16,6 +16,7 @@ from .workers import SlotPathWorkers
 # that identity only if the packed route data matches the original E1 routes.
 ORIGINAL_INPUTS = "32589f65dee2373fd3eb4c455f55a8c66653da4cef9e8d8da34c4d4083da1b83"
 ORIGINAL_OPERATIONS = "2cc04a8b3bcd8edefccadf217f76009c64747d7b7e43dd419716ec6bce66f401"
+ORIGINAL_PIECE_SCALED = "632251ff1192fc91b4b3b8550d72042e4e689933512970f2cee2c2b40612545c"
 
 
 class OriginalSlotLP:
@@ -42,6 +43,9 @@ class OriginalSlotLP:
         offsets = self.operations["product_offsets"]
         tau = self.operations["tau"]
         demand = self.operations["demands"]
+        piece_scaled = self.operations.get("piece_scaled")
+        if piece_scaled is not None and (piece_scaled.shape != ids.shape or piece_scaled.dtype != np.bool_):
+            raise ValueError("Expected one boolean piece-scaling flag per factory operation")
         if (
             ids.ndim != 1
             or len(ids) != self.meta["physical_steps"]
@@ -75,8 +79,15 @@ class OriginalSlotLP:
         if digest.hexdigest() == ORIGINAL_INPUTS:
             if route_digest.hexdigest() != ORIGINAL_OPERATIONS:
                 raise ValueError("Packed routes differ from the original factory. Regenerate operations.npz.")
+            if (
+                piece_scaled is not None
+                and hashlib.sha256(piece_scaled.tobytes()).hexdigest() != ORIGINAL_PIECE_SCALED
+            ):
+                raise ValueError("Packed per-piece/per-batch time scaling differs from the published factory")
         else:
             digest.update(route_digest.digest())
+            if piece_scaled is not None:
+                digest.update(piece_scaled.tobytes())
         self.fingerprint = digest.hexdigest()
 
     def validate_layout(self, permutation):

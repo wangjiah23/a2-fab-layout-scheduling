@@ -24,9 +24,11 @@ LOT	PART	PRIOR	PIECES	START	RDIST	REPEAT	RUNITS	RPT#	LOTSPERRPT	DUE	ORDER	HOTLOT
 
 ## 结果和仿真边界
 
-`fab-result-v1` 的 `scenario` 保存提交的需求、路线和起始布局。 `layout` 是推荐方案，`metrics` 给出同场景输入成本、PPO 候选成本和推荐成本。 `replay.slots` 是策略实际执行的物理放置顺序，`automatic_steps` 是从 0 开始的规则放置步号。输入方案更优或成本差在求解精度以内时保留输入，候选及其回放另由 `policy_layout` 对应。模型给出一个可行候选，LP 证书保证给定摆放下的运输分配精度。
+`fab-result-v1` 的 `scenario` 保存实际需求、路线和起始布局。`candidates` 逐项记录权重摘要、轮次、生成方式、种子、成本与 LP 证书。`selected_for_replay` 标记被选中回放的 PPO 候选。`selection` 指示最终采用输入还是策略。`metrics.reference_cost`、`policy_cost`、`optimized_cost` 依次是同一订单下的输入成本、最佳候选成本和推荐成本。只有候选可行成本低于输入布局经认证的成本下界才替换输入。
 
-仿真输入 ZIP 按组员的命名输出 `layout.csv`、`transport_flow.csv`、`device_utilization.csv`、`from_to_bay.csv` 和 `summary.json`，另含完整结果 JSON。逐弧流量乘以相应有向端口距离的总和会与推荐布局成本复核。物流和利用率来自本次静态规划；逐车行驶、排队、拥堵、交期及周期时间需要离散事件仿真器、车辆参数和调度规则。
+`layout` 是推荐实施机号表。对同设备组、同尺寸的设备，优先保留输入中已在合适机位的机号。`metrics.moved` 统计实施方案需要搬迁的机号数。`policy_moved` 统计原始候选中移动的机号数，`changed_group_slots` 统计候选相对输入的换组机位数。`replay.slots` 保存原策略每步选择的机位编号，`automatic_steps` 是从 0 开始的规则放置步号。若推荐机号与原始候选不同，`policy_layout` 单独保存该候选以便复现。动作 SHA-256 基于按执行顺序连续存储的小端 int32 槽位编号。LP 上下界衡量给定布局的运输分配精度。
+
+仿真输入 ZIP 含 `layout.csv`、`transport_flow.csv`、`device_utilization.csv`、`from_to_bay.csv`、`summary.json` 和完整结果 JSON。新增的 `process_operations.csv` 给出各产品依次经过的加工组和每 lot 所需分钟数。`product_paths.csv` 给出每份已分配批量及其完整设备编号序列。批量可为小数，代表计划期内的稳态流量。求解器按产品核对需求，按机台核对工时，再按逐弧流量和有向端口距离复核推荐成本。逐车行驶、排队、拥堵、交期和周期时间需要离散事件仿真器、车辆参数和调度规则。
 
 若更改机位坐标、设备清单、端口连接或轨道拓扑，需要先重建机位、端口可达距离、兼容类和网络输入，并验证或重新训练策略。单独导入一份新坐标表可显示该表的几何布局，当前在线求解支持既有工厂上的重新摆放。
 

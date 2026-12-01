@@ -1,0 +1,62 @@
+{
+  "schema": "fab-job-v1",
+  "method": "rl",
+  "scenario": {
+    "factory_id": "SMAT2022-LVHM_E",
+    "scope": "full",
+    "horizon_min": 10080,
+    "effective_time_fraction": 0.85,
+    "demands": [
+      {
+        "part": "试验产品",
+        "route": "R-six",
+        "demand_lots": 8.0,
+        "pieces_per_lot": 25
+      }
+    ],
+    "new_routes": [
+      {
+        "route": "R-six",
+        "step": 1,
+        "step_type": "process",
+        "stnfam": "Diffusion_FE_125",
+        "time_min_per_lot": 125.828571429
+      },
+      {
+        "route": "R-six",
+        "step": 2,
+        "step_type": "process",
+        "stnfam": "WE_FE_84",
+        "time_min_per_lot": 28.5
+      },
+      {
+        "route": "R-six",
+        "step": 3,
+        "step_type": "process",
+        "stnfam": "DefMEt_FE_118",
+        "time_min_per_lot": 29.88
+      },
+      {
+        "route": "R-six",
+        "step": 4,
+        "step_type": "process",
+        "stnfam": "TF_Met_FE_45",
+        "time_min_per_lot": 8.514
+      },
+      {
+        "route": "R-six",
+        "step": 5,
+        "step_type": "process",
+        "stnfam": "Diffusion_FE_127",
+        "time_min_per_lot": 97.24
+      },
+      {
+        "route": "R-six",
+        "step": 6,
+        "step_type": "process",
+        "stnfam": "DefMEt_FE_118",
+        "time_min_per_lot": 23.658
+      }
+    ]
+  }
+}

@@ -12,6 +12,7 @@
 .solve-pane .primary,.solve-pane .outline{width:auto;padding:9px 18px}
 .run-status{font-size:13px;color:var(--ink)}.hosted-downloads{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
 .hosted-downloads a{text-decoration:none}
+.certificate-title{margin:16px 20px 8px}.barrow{grid-template-columns:minmax(90px,auto) minmax(35px,1fr) minmax(105px,155px)}
 .placement-controls{flex-wrap:wrap;align-items:center;padding:10px 16px;border-top:1px solid var(--line)}
 .placement-controls input[type=range]{min-width:100px;flex:1;accent-color:var(--teal)}
 .placement-controls output{font:600 12px var(--mono);white-space:nowrap}

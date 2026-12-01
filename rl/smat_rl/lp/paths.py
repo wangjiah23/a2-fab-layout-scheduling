@@ -130,11 +130,14 @@ class PathLP:
                 cumulative = np.cumsum(self.capacity[ids])
                 cdfs.append(cumulative / cumulative[-1])
             cuts = np.unique(np.concatenate([np.array([0.0]), *cdfs]))
-            for midpoint in (cuts[:-1] + cuts[1:]) / 2:
-                path = [
-                    ids[np.searchsorted(cdf, midpoint, side="right")]
+            midpoints = (cuts[:-1] + cuts[1:]) / 2
+            paths = np.column_stack(
+                [
+                    ids[np.searchsorted(cdf, midpoints, side="right")]
                     for ids, cdf in zip(self.eligible[route], cdfs)
                 ]
+            )
+            for path in paths:
                 self._remember(product, path)
 
     def _decompose(self, primal):
@@ -350,10 +353,17 @@ class PathLP:
                 return 1
         raise RuntimeError(f"Path master: {master.modelStatusToString(status)}")
 
-    def solve(self, device_at_slot, pricing=None, *, include_allocation=False):
-        started = time.perf_counter()
-        master_seconds = pricing_seconds = column_seconds = 0.0
-        master_recoveries = 0
+    def _bounds(self, value, product_dual, machine_dual, prices):
+        rounding = self.price_rounding * np.maximum(1.0, np.abs(prices))
+        lower = float(
+            self.demands @ np.minimum(product_dual, prices - rounding) + self.capacity @ machine_dual
+        )
+        # A feasible zero-cost flow meets the analytic nonnegative lower bound.
+        lower = max(0.0, lower)
+        gap = max(0.0, value - lower) / value if value > 0 else 0.0
+        return lower, gap
+
+    def _machine_distances(self, device_at_slot):
         layout = np.asarray(device_at_slot)
         if (
             layout.shape != (self.machines,)
@@ -362,7 +372,39 @@ class PathLP:
         ):
             raise ValueError("Expected a complete machine-to-slot permutation")
         inverse = np.argsort(layout)
-        distance = self.distance[np.ix_(inverse, inverse)]
+        return self.distance[np.ix_(inverse, inverse)]
+
+    def shortest_feasible(self, device_at_slot):
+        """Certify independent shortest routes directly if their combined load fits."""
+        dual = np.zeros(self.machines)
+        prices, machines = self.price(self._machine_distances(device_at_slot), dual)
+        value = float(self.demands @ prices)
+        lower, gap = self._bounds(value, prices, dual, prices)
+        if gap > self.tolerance:
+            return None
+        loads = np.zeros(self.machines)
+        paths = []
+        for product, route in enumerate(self._slices):
+            path = machines[route]
+            lots = self.demands[product]
+            np.add.at(loads, path, self.tau[route] * lots)
+            paths.append((product, path, lots))
+        if np.any(loads > self.capacity):
+            return None
+        return dict(
+            cost=value * SCALE,
+            dual_lower_bound=lower * SCALE,
+            global_relative_gap_bound=gap,
+            primal_infeasibility=0.0,
+            paths=paths,
+            loads=loads,
+        )
+
+    def solve(self, device_at_slot, pricing=None, *, include_allocation=False):
+        started = time.perf_counter()
+        master_seconds = pricing_seconds = column_seconds = 0.0
+        master_recoveries = 0
+        distance = self._machine_distances(device_at_slot)
         price = self.price if pricing is None else pricing
         tick = time.perf_counter()
         if self.master is None:
@@ -390,22 +432,14 @@ class PathLP:
             pricing_seconds += time.perf_counter() - tick
             if not np.isfinite(minimum).all():
                 raise RuntimeError("Nonfinite shortest path cost")
-            rounding = self.price_rounding * np.maximum(1.0, np.abs(minimum))
-            lower = float(
-                self.demands @ np.minimum(product_dual, minimum - rounding) + self.capacity @ machine_dual
-            )
-            gap = max(0.0, value - lower) / max(1.0, abs(value))
+            lower, gap = self._bounds(value, product_dual, machine_dual, minimum)
             if pricing is not None and gap <= self.tolerance:
                 # Certify the result with the independent CPU recurrence even
                 # when an accelerated backend generates the working columns.
                 tick = time.perf_counter()
                 minimum, paths = self.price(distance, machine_dual)
                 pricing_seconds += time.perf_counter() - tick
-                rounding = self.price_rounding * np.maximum(1.0, np.abs(minimum))
-                lower = float(
-                    self.demands @ np.minimum(product_dual, minimum - rounding) + self.capacity @ machine_dual
-                )
-                gap = max(0.0, value - lower) / max(1.0, abs(value))
+                lower, gap = self._bounds(value, product_dual, machine_dual, minimum)
             residual = None
             if gap <= self.tolerance:
                 values = np.asarray(solution.row_value)
@@ -415,7 +449,8 @@ class PathLP:
                     -min(solution.col_value),
                     0.0,
                 )
-                if residual <= 1e-5:
+                demand_satisfied = np.allclose(values[: self.products], self.demands, rtol=1e-7, atol=0)
+                if residual <= 1e-5 and demand_satisfied:
                     columns = len(self.paths)
                     allocation = {}
                     if include_allocation:
@@ -449,7 +484,7 @@ class PathLP:
             added = self._priced_columns(distance, machine_dual, product_dual - minimum - 1e-9, paths)
             if not added:
                 raise RuntimeError(
-                    f"Complete path pricing stalled at relative gap {gap:.3g}, residual {residual:.3g}"
+                    f"Complete path pricing stalled at relative gap {gap:.3g}, primal residual {residual}"
                 )
             self._append_columns(distance, added)
             column_seconds += time.perf_counter() - tick
