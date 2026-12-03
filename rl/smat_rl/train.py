@@ -14,7 +14,7 @@ import torch.distributed as dist
 from torch.nn.parallel import DistributedDataParallel as DDP
 
 from .cli import configure_ppo_settings, parse_args
-from .env import OriginalSlotEnv, configure_slot_compatibility
+from .env import DEFAULT_FACTORY_ID, OriginalSlotEnv, configure_slot_compatibility
 from .lp import OriginalSlotLP, SlotPathWorkers
 from .lp.paths import PathLP
 from .model import SlotActorCritic
@@ -22,7 +22,13 @@ from .placement import GroupDecisionTargets, GroupSlotPlan
 from .ppo import fit_cuda_gradient_batch, ppo_update
 from .rollout import collect_policy
 from .runtime import append_csv, collective_sum, json_save, torch_save, trim_csv_after_cycle
-from .scene import apply_scenario, initial_permutation, load_scenario_file, scenario_fingerprint
+from .scene import (
+    apply_scenario,
+    default_scenario,
+    initial_permutation,
+    load_scenario_file,
+    scenario_fingerprint,
+)
 
 
 def certify(pool, layouts, run, cycle, rank, phase):
@@ -40,7 +46,9 @@ def certify(pool, layouts, run, cycle, rank, phase):
 
 def configure_training_scene(lp, source, saved, rank, world, status):
     """Configure the reference layout and cost before workers or actor buffers are built."""
-    scenario = load_scenario_file(source) if source else (saved or {}).get("scenario")
+    scenario = load_scenario_file(source, lp.factory_id) if source else (saved or {}).get("scenario")
+    if scenario is None and lp.factory_id != DEFAULT_FACTORY_ID:
+        scenario = default_scenario(lp)
     if scenario is None:
         return {}
     if rank == 0 and status is not None:
@@ -253,7 +261,10 @@ def main(args):
         else actor
     )
     pool = SlotPathWorkers(
-        lp, args.lp_seed, args.lp_workers, local_rank if args.lp_backend == "path-cuda" else None
+        lp,
+        args.lp_seed or lp.seed_flow,
+        args.lp_workers,
+        local_rank if args.lp_backend == "path-cuda" else None,
     )
     started = time.perf_counter()
 

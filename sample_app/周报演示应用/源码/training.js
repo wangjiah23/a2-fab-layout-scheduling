@@ -132,8 +132,9 @@ function trainingStatusView(host,record){
     const infer=btn('用此权重推理',()=>{
       showTab('online');submitJob(record.id);
     },'primary');
-    infer.disabled=inferenceBusy();actions.append(infer);
-    host.append(el('p','muted','推理使用当前选中的生产场景和这次训练生成的权重。'));
+    const applies=record.scene?.factory_id===chosen().scene.factory_id;
+    infer.disabled=inferenceBusy()||!applies;actions.append(infer);
+    host.append(el('p','muted',applies?'推理使用当前选中的生产场景和这次训练生成的权重。':'请恢复训练时的厂区，再使用这份权重。'));
   }
   host.append(actions);
 }

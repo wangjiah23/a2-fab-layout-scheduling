@@ -7,12 +7,14 @@ from pathlib import Path
 
 import numpy as np
 
+from .env import DEFAULT_FACTORY_ID
+
 
 def group_index(meta):
     return {name.casefold(): i for i, name in enumerate(meta["groups"])}
 
 
-def load_scenario_file(path):
+def load_scenario_file(path, factory_id=DEFAULT_FACTORY_ID):
     try:
         data = json.loads(Path(path).read_bytes())
         scene = data.get("scenario", data)
@@ -21,13 +23,85 @@ def load_scenario_file(path):
     except (AttributeError, OSError, ValueError) as exc:
         raise ValueError("训练场景必须是合法的 fab-job-v1 JSON 或包含 demands 的场景 JSON。") from exc
     return {
-        "factory_id": "SMAT2022-LVHM_E",
+        "factory_id": factory_id,
         "scope": "full",
         "horizon_min": 10080,
         "effective_time_fraction": 0.85,
         "new_routes": [],
         **scene,
     }
+
+
+def installed_products(lp):
+    """Map the packed route offsets to their stable product and route IDs."""
+    route_ids = lp.meta.get("product_routes", {})
+    for index, part in enumerate(lp.meta["demands"]):
+        route = route_ids.get(part, "r_" + part.removeprefix("part_"))
+        lo, hi = lp.operations["product_offsets"][index : index + 2]
+        yield index, part, route, slice(lo, hi)
+
+
+def default_scenario(lp):
+    return dict(
+        factory_id=lp.factory_id,
+        scope="full",
+        horizon_min=lp.meta["horizon_min"],
+        effective_time_fraction=lp.meta["eta"],
+        demands=[
+            dict(part=part, route=route, demand_lots=float(lp.operations["demands"][index]))
+            for index, part, route, _ in installed_products(lp)
+        ],
+        new_routes=[],
+    )
+
+
+def factory_descriptor(lp):
+    """Carry installed plant geometry and route IDs alongside portable results."""
+    path = lp.instance / "plant.json"
+    try:
+        plant = json.loads(path.read_bytes())
+        slots = {row["equipment_name"]: row for row in plant["slots"]}
+        equipment = lp.meta["equipment"]
+        if (
+            len(plant["slots"]) != len(equipment)
+            or len(slots) != len(equipment)
+            or not isinstance(plant["fixed"], list)
+            or not isinstance(plant["rails"], list)
+        ):
+            raise ValueError()
+        for item in equipment:
+            slot = slots[item["name"]]
+            if slot["tool_group"] != item["group"] or any(
+                not np.isclose(slot[row], item[field], rtol=0, atol=0.01)
+                for row, field in (
+                    ("x", "position_x"),
+                    ("y", "position_y"),
+                    ("width", "width"),
+                    ("height", "height"),
+                )
+            ):
+                raise ValueError()
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        raise ValueError(f"工厂 {lp.factory_id} 的 plant.json 与已部署机位不一致。") from error
+
+    groups = lp.meta["groups"]
+    routes = {
+        route: [
+            [position, "process", groups[int(group)], float(tau), ""]
+            for position, (group, tau) in enumerate(
+                zip(lp.operations["group_ids"][section], lp.operations["tau"][section]), 1
+            )
+        ]
+        for _, _, route, section in installed_products(lp)
+    }
+    return dict(
+        factory_id=lp.factory_id,
+        title=lp.meta.get("title", lp.meta.get("factory_title", lp.factory_id)),
+        scene=default_scenario(lp),
+        plant=plant,
+        routes=routes,
+        aliases=lp.meta.get("aliases", {}),
+    )
 
 
 def scenario_fingerprint(lp, layout):
@@ -117,22 +191,18 @@ def apply_scenario(lp, scene):
     unknown = scene.keys() - fields
     if unknown:
         raise ValueError(f"场景不支持字段 {'、'.join(sorted(unknown))}。物理机位和轨道沿用原厂实例。")
-    if (
-        scene.get("factory_id", "SMAT2022-LVHM_E") != "SMAT2022-LVHM_E"
-        or scene.get("scope", "full") != "full"
-    ):
-        raise ValueError("该场景仅支持 SMAT2022 LVHM_E 全厂。")
+    if scene.get("factory_id", lp.factory_id) != lp.factory_id or scene.get("scope", "full") != "full":
+        raise ValueError(f"提交场景与已选工厂实例 {lp.factory_id} 不匹配。")
     groups = group_index(meta)
     original = lp.operations
     scale_mask = original.get("piece_scaled")
     # The release publishes its product offsets in the original part-table order.
     catalog = {}
-    for i, part in enumerate(meta["demands"]):
-        lo, hi = original["product_offsets"][i : i + 2]
-        catalog["r_" + part.removeprefix("part_")] = (
-            original["group_ids"][lo:hi],
-            original["tau"][lo:hi],
-            None if scale_mask is None else scale_mask[lo:hi],
+    for _, _, route, section in installed_products(lp):
+        catalog[route] = (
+            original["group_ids"][section],
+            original["tau"][section],
+            None if scale_mask is None else scale_mask[section],
         )
     new_routes = defaultdict(dict)
     for step in scene["new_routes"]:

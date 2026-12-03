@@ -59,11 +59,36 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 const DB = JSON.parse(document.getElementById('archive').textContent);
 const $ = id => document.getElementById(id);
 const names = {heuristic_lp:'启发式 + LP', rl:'强化学习（RL）', milp:'局部 MILP'};
-const slotByName = new Map(DB.plant.slots.map(r=>[r.equipment_name,r]));
-const familySet = new Set(DB.plant.slots.map(r=>r.tool_group));
-const areaByFamily = new Map(DB.plant.slots.map(r=>[r.tool_group,r.area]));
-const familyAreaFold = new Map(DB.plant.slots.map(r=>[r.tool_group.toLowerCase(),r.area]));
-function familyArea(group){return areaByFamily.get(group)||familyAreaFold.get(str(group).toLowerCase())||'其他';}
+const defaultFactoryId=DB.scene.factory_id;
+function withPlant(factory){
+  return {...factory,
+    slotByName:new Map(factory.plant.slots.map(r=>[r.equipment_name,r])),
+    familyAreas:new Map(factory.plant.slots.map(r=>[r.tool_group.toLowerCase(),r.area]))};
+}
+const factories=new Map([[defaultFactoryId,withPlant({factory_id:defaultFactoryId,title:'SMAT2022 · LVHM_E',
+  scene:DB.scene,plant:DB.plant,routes:DB.routes,aliases:DB.aliases,online:true,has_checkpoint:true})]]);
+function factoryFor(id=defaultFactoryId){
+  const factory=factories.get(id);
+  if(!factory)throw Error('找不到厂区 '+id+' 的设备清单和运输网络。请先加载这个厂区的资料。');
+  return factory;
+}
+function familyArea(group,areas=factoryFor().familyAreas){return areas.get(str(group).toLowerCase())||'其他';}
+function prepareFactory(raw,online=false){
+  const id=idField(raw?.factory_id,'厂区');
+  if(defaultFactoryId===id)return factoryFor();
+  if(!raw.plant||!raw.scene||raw.scene.factory_id!==id)throw Error('厂区数据缺少机位图或对应的生产场景。');
+  const slots=normalizeLayout(raw.plant.slots,new Map());
+  if(slots.some(r=>!r.tool_group||!r.width||!r.height))throw Error('厂区机位需要设备组和完整尺寸。');
+  const fixed=raw.plant.fixed?.length?normalizeLayout(raw.plant.fixed,new Map()):[];
+  const rails=(raw.plant.rails??[]).map(row=>{
+    if(!Array.isArray(row)||row.length!==5)throw Error('厂区轨道记录无效。');
+    return [str(row[0]),...row.slice(1).map(v=>numberField(v,'轨道坐标'))];
+  });
+  const factory=withPlant({factory_id:id,title:str(raw.title)||id,online,has_checkpoint:raw.has_checkpoint!==false,
+    plant:{slots,fixed,rails},routes:raw.routes??{},aliases:raw.aliases??{}});
+  factory.scene=normalizeScene(raw.scene,factory);
+  return factory;
+}
 const collator = new Intl.Collator('zh-CN',{numeric:true});
 const cmp = (a,b) => collator.compare(String(a),String(b));
 const fmt = (n,p=0) => Number(n).toLocaleString('zh-CN',{maximumFractionDigits:p});
@@ -169,15 +194,16 @@ async function readExcel(file){
   if(!demands)throw Error('找不到“产品需求”工作表，请使用场景模板。');
   return {demands,new_routes:data['新增路线']??data.new_routes??[]};
 }
-function normalizeScene(obj){
+function normalizeScene(obj,factory=null){
   if(!obj||typeof obj!=='object')throw Error('场景内容不完整。');
   const allowed=new Set(['factory_id','scope','horizon_min','effective_time_fraction','demands','new_routes','initial_layout']);
   const unknown=Object.keys(obj).filter(k=>!allowed.has(k));
   if(unknown.length)throw Error('场景不支持字段 '+unknown.join('、')+'。新增厂房、机位、端口或轨道需建立新的工厂实例。');
-  const factory_id=obj.factory_id??DB.scene.factory_id, scope=obj.scope??'full';
-  if(factory_id!==DB.scene.factory_id||scope!=='full')throw Error('当前场景导入支持 SMAT2022-LVHM_E 全厂及其既有设备位。');
-  const horizon_min=numberField(obj.horizon_min??DB.scene.horizon_min,'计划期');
-  const effective_time_fraction=numberField(obj.effective_time_fraction??DB.scene.effective_time_fraction,'有效产能系数');
+  const factory_id=obj.factory_id??factory?.factory_id??defaultFactoryId, scope=obj.scope??'full';
+  factory=factory??factoryFor(factory_id);
+  if(factory_id!==factory.factory_id||scope!=='full')throw Error('场景需对应一个已选定的全厂物理实例。');
+  const horizon_min=numberField(obj.horizon_min??factory.scene?.horizon_min??10080,'计划期');
+  const effective_time_fraction=numberField(obj.effective_time_fraction??factory.scene?.effective_time_fraction??.85,'有效产能系数');
   if(horizon_min<=0||effective_time_fraction<=0||effective_time_fraction>1)throw Error('计划期必须为正，有效产能系数须在 (0, 1]。');
   if(!Array.isArray(obj.demands)||!obj.demands.length)throw Error('产品需求表为空。');
   const newRows=obj.new_routes??[];
@@ -185,15 +211,16 @@ function normalizeScene(obj){
   const steps=new Set(),routeIds=new Set();
   const new_routes=newRows.map((r,i)=>{
     const route=idField(val(r,['route','路线编号']),'第 '+(i+1)+' 行路线');
-    if(Object.hasOwn(DB.routes,route))throw Error('新增路线编号与内置路线 '+route+' 重复，请另取编号。');
+    if(Object.hasOwn(factory.routes,route))throw Error('新增路线编号与内置路线 '+route+' 重复，请另取编号。');
     const step=numberField(val(r,['step','工序序号']),'工序序号');
     if(!Number.isInteger(step)||step<1||steps.has(JSON.stringify([route,step])))throw Error('工序序号须为同一路线内唯一的正整数。');
     steps.add(JSON.stringify([route,step]));routeIds.add(route);
     const t=str(val(r,['step_type','工序类型'])).toLowerCase();
     const step_type=['process','加工','加工工序'].includes(t)?'process':['delay','等待','延迟'].includes(t)?'delay':null;
     if(!step_type)throw Error('工序类型请填写 process（加工）或 delay（等待）。');
-    const stnfam=str(val(r,['stnfam','设备族编号','tool_group']));
-    if(step_type==='process'&&!familyAreaFold.has(stnfam.toLowerCase())&&!Object.hasOwn(DB.aliases,stnfam))throw Error('设备族 '+(stnfam||'（空）')+' 无法映射到本厂。');
+    const supplied=str(val(r,['stnfam','设备族编号','tool_group']));
+    const stnfam=Object.hasOwn(factory.aliases,supplied)?str(factory.aliases[supplied]):supplied;
+    if(step_type==='process'&&!factory.familyAreas.has(stnfam.toLowerCase()))throw Error('设备族 '+(supplied||'（空）')+' 无法映射到本厂。');
     const time_min_per_lot=numberField(val(r,['time_min_per_lot','单批用时（分钟）','单批用时(分钟)']),'单批用时');
     if(time_min_per_lot<0)throw Error('单批用时应大于或等于零。');
     return {route,step,step_type,stnfam,time_min_per_lot};
@@ -205,7 +232,7 @@ function normalizeScene(obj){
     if(partIds.has(part))throw Error('产品编号 '+part+' 重复。');
     partIds.add(part);
     const route=idField(val(r,['route','路线编号','route_id']),'路线');
-    if(!Object.hasOwn(DB.routes,route)&&!routeIds.has(route))throw Error('找不到路线 '+route+'。请在“新增路线”中填写可映射的工序。');
+    if(!Object.hasOwn(factory.routes,route)&&!routeIds.has(route))throw Error('找不到路线 '+route+'。请在“新增路线”中填写可映射的工序。');
     const demand_lots=numberField(val(r,['demand_lots','需求量（lot）','需求量(lot)','需求量','lots']),'产品 '+part+' 的需求量');
     if(demand_lots<0)throw Error('产品需求量应大于或等于零。');
     const pieces=val(r,['pieces_per_lot','每批片数','PIECES']);
@@ -214,7 +241,7 @@ function normalizeScene(obj){
     return {part,route,demand_lots,...(pieces_per_lot===25?{}:{pieces_per_lot})};
   }).sort((a,b)=>cmp(a.part,b.part));
   if(!demands.some(r=>r.demand_lots>0))throw Error('请至少为一个产品设置正需求。');
-  const initial_layout=obj.initial_layout==null?null:initialRows(obj.initial_layout);
+  const initial_layout=obj.initial_layout==null?null:initialRows(obj.initial_layout,factory);
   return {factory_id,scope,horizon_min,effective_time_fraction,demands,new_routes,...(initial_layout?{initial_layout}:{})};
 }
 function sceneKey(s){
@@ -223,21 +250,22 @@ function sceneKey(s){
     s.demands.map(r=>[r.part,r.route,n(r.demand_lots),r.pieces_per_lot??25]),s.new_routes.map(r=>[r.route,r.step,r.step_type,r.stnfam,n(r.time_min_per_lot)]),s.initial_layout??null]);
 }
 function routeSteps(s,route){
-  return Object.hasOwn(DB.routes,route)?DB.routes[route]:s.new_routes.filter(r=>r.route===route).map(r=>[r.step,r.step_type,r.stnfam,r.time_min_per_lot,'新增路线']);
+  const routes=factoryFor(s.factory_id).routes;
+  return Object.hasOwn(routes,route)?routes[route]:s.new_routes.filter(r=>r.route===route).map(r=>[r.step,r.step_type,r.stnfam,r.time_min_per_lot,'新增路线']);
 }
 function checkFile(file){
   if(!file||!file.size)throw Error('文件为空。');
   if(file.size>48*1024*1024)throw Error('此演示版支持 48 MB 以内的单个文件。');
   return file.name.toLowerCase().split('.').pop();
 }
-async function readSceneFile(file){
+async function readSceneFile(file,factory=factoryFor()){
   const ext=checkFile(file);let obj;
   if(ext==='xlsx')obj=await readExcel(file);
   else if(ext==='csv')obj={demands:objects(csvRows(await file.text()))};
   else if(ext==='txt'){
     const data=await file.arrayBuffer();let raw;
     try{raw=new TextDecoder('utf-8',{fatal:true}).decode(data);}catch{raw=new TextDecoder('gbk').decode(data);}
-    obj=orderScene(raw);
+    obj=orderScene(raw,factory);
   }else if(ext==='json'){
     const doc=JSON.parse((await file.text()).replace(/^\uFEFF/,''));
     if(doc?.schema&&doc.schema!=='fab-job-v1')throw Error('请选择生产场景或 fab-job-v1 任务。布局结果可从“导入布局结果”打开。');
@@ -248,25 +276,26 @@ async function readSceneFile(file){
     obj=doc?.scenario??doc;
   }
   else throw Error('场景支持 XLSX、CSV、JSON 和 SMT2020 order.txt。');
-  return normalizeScene(obj);
+  if(['xlsx','csv'].includes(ext)&&!obj.new_routes?.length) obj.new_routes=factory.scene.new_routes??[];
+  return normalizeScene(obj,obj?.factory_id!=null?null:factory);
 }
-function orderScene(raw){
+function orderScene(raw,factory=factoryFor()){
   const rows=csvRows(raw),required=['LOT','PART','PRIOR','PIECES','START','RDIST','REPEAT','RUNITS','RPT#','LOTSPERRPT','DUE','ORDER','HOTLOT'];
   if(!raw.split(/\r?\n/,1)[0].includes('\t')||required.some(field=>!rows[0].includes(field)))throw Error('order.txt 须为含标准 SMT2020 表头的制表符订单文件。');
-  const catalog=new Map(DB.scene.demands.map(d=>[d.part,d.route])),parts=new Map();
+  const catalog=new Map(factory.scene.demands.map(d=>[d.part,d.route])),parts=new Map();
   for(const row of objects(rows)){
     const part=str(row.PART),pieces=numberField(row.PIECES,'PIECES'),repeat=numberField(row.REPEAT,'REPEAT'),lots=numberField(row.LOTSPERRPT,'LOTSPERRPT');
     if(!catalog.has(part))throw Error('订单中产品 '+part+' 未关联内置路线。新增产品可用场景模板指定路线。');
     if(str(row.RUNITS).toLowerCase()!=='min'||repeat<=0||lots<0||!Number.isInteger(pieces)||pieces<1)throw Error('订单到达间隔须为正分钟数，批量非负，每批片数为正整数。');
     const d=parts.get(part)||{part,route:catalog.get(part),demand_lots:0,pieces_per_lot:pieces};
     if(d.pieces_per_lot!==pieces)throw Error('同一产品的每批片数须一致。');
-    d.demand_lots+=0.25*DB.scene.horizon_min*lots/repeat;parts.set(part,d);
+    d.demand_lots+=0.25*factory.scene.horizon_min*lots/repeat;parts.set(part,d);
   }
-  return {demands:[...parts.values()]};
+  return {demands:[...parts.values()],new_routes:factory.scene.new_routes??[]};
 }
-function initialRows(rows){
-  const data=normalizeLayout(rows);
-  if(data.length!==slotByName.size||data.some(d=>!slotByName.has(d.equipment_name)))throw Error('起始布局须包含本厂全部 1,068 台设备，每台一次。');
+function initialRows(rows,factory=factoryFor()){
+  const data=normalizeLayout(rows,factory.familyAreas);
+  if(data.length!==factory.slotByName.size||data.some(d=>!factory.slotByName.has(d.equipment_name)))throw Error('起始布局须包含 '+factory.title+' 的全部 '+fmt(factory.slotByName.size)+' 台设备，每台一次。');
   return data.map(r=>{
     const row={equipment_name:r.equipment_name,x:r.x,y:r.y};
     for(const k of ['width','height','bay','tool_group'])if(r[k])row[k]=r[k];
@@ -274,17 +303,17 @@ function initialRows(rows){
     return row;
   }).sort((a,b)=>cmp(a.equipment_name,b.equipment_name));
 }
-async function readInitial(file){
+async function readInitial(file,factory=factoryFor()){
   const ext=checkFile(file);
-  if(ext==='csv')return initialRows(objects(csvRows(await file.text())));
+  if(ext==='csv')return initialRows(objects(csvRows(await file.text())),factory);
   if(ext==='json'){
     const v=JSON.parse((await file.text()).replace(/^\uFEFF/,''));
     if(v&&!Array.isArray(v))checkGeometryFields(Object.keys(v).filter(k=>k!=='layout'));
-    return initialRows(Array.isArray(v)?v:v?.layout);
+    return initialRows(Array.isArray(v)?v:v?.layout,factory);
   }
   throw Error('起始布局支持 layout.csv 或含 layout 的 JSON。');
 }
-function normalizeLayout(rows){
+function normalizeLayout(rows,areas=factoryFor().familyAreas){
   if(!Array.isArray(rows)||!rows.length||rows.length>50000)throw Error('布局表应包含 1 至 50,000 行设备。');
   const ids=new Set();
   return rows.map((r,i)=>{
@@ -300,7 +329,7 @@ function normalizeLayout(rows){
       if(v!==''){dims[k]=numberField(v,prefix+' '+k);if(dims[k]<=0)throw Error(prefix+'尺寸必须大于零。');}
     }
     const tool_group=str(val(r,['tool_group','TOOL_GROUP','设备族','设备组'])),bay=str(val(r,['bay','BAY','Bay','Bay编号']));
-    return {equipment_name,tool_group,bay,x,y,...dims,area:str(r.area)||familyArea(tool_group),
+    return {equipment_name,tool_group,bay,x,y,...dims,area:str(r.area)||familyArea(tool_group,areas),
       original_slot:val(r,['original_slot','原机位']),new_slot:val(r,['new_slot','新机位'])};
   });
 }
@@ -329,14 +358,34 @@ function readCandidates(rows){
   if(rows.filter(c=>c.selected_for_replay).length!==1)throw Error('候选集合须指定一份真实回放。');
   return rows;
 }
+function checkFactoryLayout(rows,factory,label){
+  const {slots}=factory.plant;
+  if(rows.length!==slots.length||rows.some(row=>!factory.slotByName.has(row.equipment_name)))
+    throw Error(label+'应包含 '+factory.title+' 的全部 '+fmt(slots.length)+' 台生产设备。');
+  if(factory.factory_id===defaultFactoryId)return;
+  const used=new Set();
+  for(const row of rows){
+    const sid=Number(row.new_slot),slot=row.new_slot===''?null:slots[sid];
+    if(!slot||used.has(sid)||Math.abs(row.x-slot.x)>.01||Math.abs(row.y-slot.y)>.01)
+      throw Error(label+'的机位编号和坐标需要与该厂区一致。');
+    used.add(sid);
+  }
+}
 async function readResultFile(file){
-  const ext=checkFile(file);let layout,metrics={},scene=null,method=null,source=file.name,trace=null,policy=null,reference=null,selection=null,device='',certificates=null,candidates=[],trainingJobId=null;
+  const ext=checkFile(file);let layout,metrics={},scene=null,factory=null,method=null,source=file.name,trace=null,policy=null,reference=null,selection=null,device='',certificates=null,candidates=[],trainingJobId=null;
   if(ext==='json'){
     const data=JSON.parse((await file.text()).replace(/^\uFEFF/,''));
     if(data.schema && data.schema!=='fab-result-v1')throw Error('请选择 fab-result-v1 结果包或布局 CSV。');
     layout=Array.isArray(data)?data:data.layout;metrics=readMetrics(data.metrics);trace=data.replay;
-    if(data.policy_layout)policy=normalizeLayout(data.policy_layout);
-    if(data.reference_layout)reference=normalizeLayout(data.reference_layout);
+    if(data.scenario){
+      const id=data.scenario.factory_id??defaultFactoryId;
+      if(data.factory&&data.factory.factory_id!==id)throw Error('结果中的场景与厂区资料不匹配。');
+      factory=factories.get(id)??(data.factory?prepareFactory(data.factory):factoryFor(id));
+      scene=normalizeScene(data.scenario,factory);method=data.method;
+      if(!['heuristic_lp','rl'].includes(method))throw Error('结果包方法需填写 heuristic_lp 或 rl。');
+    }
+    if(data.policy_layout)policy=normalizeLayout(data.policy_layout,factory?.familyAreas);
+    if(data.reference_layout)reference=normalizeLayout(data.reference_layout,factory?.familyAreas);
     selection=data.selection;
     candidates=readCandidates(data.candidates);
     if(typeof data.training_job_id==='string'&&/^[0-9a-f]{40}$/.test(data.training_job_id))trainingJobId=data.training_job_id;
@@ -351,7 +400,6 @@ async function readResultFile(file){
         certificates[key]=record;
       }
     }
-    if(data.scenario){scene=normalizeScene(data.scenario);method=data.method;if(!['heuristic_lp','rl'].includes(method))throw Error('结果包方法需填写 heuristic_lp 或 rl。');}
   }else if(ext==='csv')layout=objects(csvRows(await file.text()));
   else if(ext==='zip'){
     const z=await JSZip.loadAsync(file);
@@ -368,8 +416,12 @@ async function readResultFile(file){
     if(meta){metrics=readMetrics(JSON.parse((await zipEntry(z,meta)).replace(/^\uFEFF/,'')));}
     source+=' / '+p;
   }else throw Error('结果导入支持布局 CSV、结果 JSON 及含 layout.csv 的 ZIP。');
-  const after=normalizeLayout(layout);
-  if(scene&&(after.length!==slotByName.size||after.some(r=>!slotByName.has(r.equipment_name))))throw Error('带全厂场景的结果包应包含本厂全部 1,068 台生产设备，各出现一次。局部布局可以单独导入 CSV。');
+  const after=normalizeLayout(layout,factory?.familyAreas);
+  if(factory){
+    checkFactoryLayout(after,factory,'推荐布局');
+    if(policy)checkFactoryLayout(policy,factory,'候选布局');
+    if(reference)checkFactoryLayout(reference,factory,'输入布局');
+  }
   let replay=null;
   if(trace!=null){
     if(method!=='rl'||!scene||!Array.isArray(trace.slots)||trace.slots.length!==after.length)throw Error('推理回放与全厂设备数不一致。');
@@ -377,7 +429,6 @@ async function readResultFile(file){
     if(selection==='initial'&&!policy)throw Error('保留输入的结果包须附带 PPO 候选布局，才能回放真实动作。');
     if((policy||after).some(row=>row.new_slot===''))throw Error('推理回放的每台设备须有明确的目标槽位编号。');
     const bySlot=new Map((policy||after).map(row=>[Number(row.new_slot),row])),n=after.length;
-    if(policy&&(policy.length!==n||policy.some(r=>!slotByName.has(r.equipment_name))))throw Error('候选布局的设备清单不完整。');
     if(bySlot.size!==n||new Set(trace.slots).size!==n||trace.slots.some(i=>!Number.isInteger(i)||i<0||i>=n||!bySlot.has(i)))throw Error('回放必须按真实动作逐一填满每个槽位。');
     const automatic=trace.automatic_steps||[];
     if(!Array.isArray(automatic)||new Set(automatic).size!==automatic.length||automatic.some(i=>!Number.isInteger(i)||i<0||i>=n))throw Error('回放的自动放置步号无效。');
@@ -391,8 +442,7 @@ async function readResultFile(file){
     replay={rows:trace.slots.map(slot=>bySlot.get(slot)),automatic:new Set(automatic),
       cycle:Number.isInteger(trace.cycle)?trace.cycle:null,checkpoint:typeof trace.checkpoint==='string'?trace.checkpoint:''};
   }
-  if(reference&&(reference.length!==after.length||reference.some(r=>!slotByName.has(r.equipment_name))))throw Error('输入布局的设备清单不完整。');
-  const before=reference||(scene?.initial_layout?scene.initial_layout.map(r=>({...slotByName.get(r.equipment_name),...r})):scene?DB.plant.slots:null);
+  const before=reference||(scene?.initial_layout?scene.initial_layout.map(r=>({...factory.slotByName.get(r.equipment_name),...r})):factory?.plant.slots??null);
   if(replay&&selection&&metrics.policy_moved===undefined){
     const candidate=policy||after;
     if(candidate.every(row=>row.original_slot!==''))metrics.policy_moved=candidate.filter(row=>Number(row.original_slot)!==Number(row.new_slot)).length;
@@ -406,14 +456,17 @@ async function readResultFile(file){
     }
   }
   const title=selection==='initial'?'推荐保留输入布局':selection==='policy'?'推荐采用 PPO 布局':replay?'PPO 推理布局':'导入的设备布局';
-  return {kind:'external',title,source,replay,after,before,policy,selection,device,certificates,candidates,trainingJobId,plant:!!scene,scene,method,metrics};
+  if(factory&&!factories.has(factory.factory_id))factories.set(factory.factory_id,factory);
+  return {kind:'external',title,source,replay,after,before,policy,selection,device,certificates,candidates,trainingJobId,plant:factory?.plant,scene,method,metrics};
 }
 </script><script>'use strict';
 const areaColors={Dry_Etch:'#358c87',Litho:'#b67555',Wet_Etch:'#5e9eb2',TF:'#7589b8',Diffusion:'#75a549',Dielectric:'#d39c53',Litho_Met:'#b481a5',Implant:'#8070a7',Planar:'#b2a647',Def_Met:'#688591',TF_Met:'#9c7883','其他':'#6d9391'};
 const areaLabels={Dry_Etch:'干法刻蚀',Litho:'光刻',Wet_Etch:'湿法刻蚀',TF:'薄膜',Diffusion:'扩散',Dielectric:'介质',Litho_Met:'光刻量测',Implant:'注入',Planar:'平坦化',Def_Met:'缺陷量测',TF_Met:'薄膜量测'};
 const colorFor=area=>Object.hasOwn(areaColors,area)?areaColors[area]:areaColors['其他'];
 function makeMap(host,r,initialName='',replay=null){
-  let mode=replay?'both':'after',bay='',zoom=1,panX=0,panY=0,selected=initialName,selectedPanel=null,tracks=r.plant,pan=null,plot=[],raf=0,disposed=false;
+  const plant=r.plant;
+  const railBounds=plant?.rails.reduce((b,s)=>[Math.min(b[0],s[1],s[3]),Math.min(b[1],s[2],s[4]),Math.max(b[2],s[1],s[3]),Math.max(b[3],s[2],s[4])],[Infinity,Infinity,-Infinity,-Infinity]);
+  let mode=replay?'both':'after',bay='',zoom=1,panX=0,panY=0,selected=initialName,selectedPanel=null,tracks=!!plant,pan=null,plot=[],raf=0,disposed=false;
   const before=r.before||[],after=(replay&&r.policy)||r.after;
   const beforeLabel=r.selection?'输入布局':'参考布局';
   const afterLabel=replay?'PPO 候选':r.selection?'推荐布局':r.before?'优化布局':'导入布局';
@@ -458,7 +511,7 @@ function makeMap(host,r,initialName='',replay=null){
     function update(n){
       step=Math.max(0,Math.min(after.length,n));const row=replay.rows[step-1];
       selected=row?.equipment_name||'';selectedPanel=null;slider.value=String(step);out.textContent=step+' / '+after.length+' 台';
-      action.textContent=row?('第 '+step+' 步　'+(replay.automatic.has(step-1)?'同组自动放置':'策略放置')+'　'+row.equipment_name+' → '+row.bay+' · 槽位 '+row.new_slot):'第 0 步　设备尚未放置，固定轨道和 AMHS 已就位。';
+      action.textContent=row?('第 '+step+' 步　'+(replay.automatic.has(step-1)?'同组自动放置':'策略放置')+'　'+row.equipment_name+' → '+row.bay+' · 槽位 '+row.new_slot):'第 0 步　生产设备尚未放置。';
       prev.disabled=step===0;next.disabled=step===after.length;queue();
     }
     function seek(n){pause();update(n);}
@@ -512,8 +565,8 @@ function makeMap(host,r,initialName='',replay=null){
     const panels=mode==='both'?[before,placed]:[mode==='before'?before:placed];
     const rowsFor=b=>bay?b.filter(e=>e.bay===bay):b;
     const bound=bounds(rowsFor(before.length?[...before,...after]:after));
-    if(r.plant&&!r.local&&!bay){
-      const rail=globalRailBounds;
+    if(railBounds&&!r.local&&!bay){
+      const rail=railBounds;
       bound[0]=Math.min(bound[0],rail[0]);bound[1]=Math.min(bound[1],rail[1]);bound[2]=Math.max(bound[2],rail[2]);bound[3]=Math.max(bound[3],rail[3]);
     }
     const [x0,y0,x1,y1]=bound;const pw=W/panels.length;
@@ -526,7 +579,7 @@ function makeMap(host,r,initialName='',replay=null){
       ctx.save();ctx.beginPath();ctx.rect(left+1,0,pw-2,H);ctx.clip();
       if(r.plant&&tracks){
         ctx.beginPath();ctx.strokeStyle='#aac1b4';ctx.lineWidth=zoom>2?.9:.63;
-        for(const [name,ax,ay,bx,by] of DB.plant.rails){
+        for(const [name,ax,ay,bx,by] of plant.rails){
           if((bay||r.local)&&name!==bay&&!(r.local&&!bay&&['A2','A3'].includes(name)))continue;
           const x=px(ax),y=py(ay),x2=px(bx),y2=py(by);
           if(Math.max(x,x2)<left||Math.min(x,x2)>left+pw||Math.max(y,y2)<0||Math.min(y,y2)>H)continue;
@@ -534,7 +587,7 @@ function makeMap(host,r,initialName='',replay=null){
         }ctx.stroke();
         if(!r.local){
           ctx.fillStyle='#6a786d';
-          for(const e of DB.plant.fixed)if(!bay||e.bay===bay){const x=px(e.x),y=py(e.y);ctx.fillRect(x-1.4,y-1.4,2.8,2.8);}
+          for(const e of plant.fixed)if(!bay||e.bay===bay){const x=px(e.x),y=py(e.y);ctx.fillRect(x-1.4,y-1.4,2.8,2.8);}
         }
       }
       const progressing=!!replay&&all===placed;
@@ -599,7 +652,6 @@ function makeMap(host,r,initialName='',replay=null){
   const obs=new ResizeObserver(queue);obs.observe(canvas);queue();
   return ()=>{disposed=true;clearInterval(timer);obs.disconnect();if(raf)cancelAnimationFrame(raf);};
 }
-const globalRailBounds=DB.plant.rails.reduce((b,s)=>[Math.min(b[0],s[1],s[3]),Math.min(b[1],s[2],s[4]),Math.max(b[2],s[1],s[3]),Math.max(b[3],s[2],s[4])],[Infinity,Infinity,-Infinity,-Infinity]);
 </script><script>'use strict';
 function simpleTable(headers,rows){
   const wrapper=el('div','tablewrap'),table=el('table'),thead=el('thead'),tr=el('tr'),body=el('tbody');
@@ -617,6 +669,7 @@ function sceneFacts(s){
   return {steps:steps.filter(r=>r[1]==='process').length,delays:steps.filter(r=>r[1]==='delay').length,routes:routes.length,lots:s.demands.reduce((a,r)=>a+r.demand_lots,0)};
 }
 function inputView(host,s,local=false){
+  const factory=factoryFor(s.factory_id);
   if(local)callout(host,'A2 / A3 的区域输入','固定区域边界供需及区外流量，选取原全厂基准输入中的 48 个机位、4 个设备组和 59 道区域加工工序。下表为其全厂母场景。');
   const t=el('div','table-tools'),title=el('b','table-title','生产需求与工艺路线'),chooser=el('select');
   chooser.setAttribute('aria-label','查看产品工艺路线');chooser.append(option('','全部产品 · 需求汇总'));
@@ -629,11 +682,11 @@ function inputView(host,s,local=false){
       area.append(simpleTable(['产品','工艺路线','计划需求（lot）','每批片数','加工工序','等待工序'],s.demands.map(d=>{
         const steps=routeSteps(s,d.route);return [d.part,d.route,fmt(d.demand_lots,6),d.pieces_per_lot??25,steps.filter(x=>x[1]==='process').length,steps.filter(x=>x[1]==='delay').length];
       })));
-      area.append(el('p','details-caption','选择一个产品可查看路线顺序、设备族与单批加工时间。固定工厂采用 SMAT2022 LVHM_E 的设备位与运输轨道。'));
+      area.append(el('p','details-caption','选择一个产品可查看路线顺序、设备族与单批加工时间。当前采用 '+factory.title+' 的设备位与运输轨道。'));
     }else{
       area.append(simpleTable(['工序序号','工序类型','原设备族','厂内设备组','分钟 / lot'],routeSteps(s,d.route).map(r=>[
-        r[0],r[1]==='delay'?'等待':'加工',r[2]||'—',r[1]==='delay'?'—':(Object.hasOwn(DB.aliases,r[2])?DB.aliases[r[2]]:r[2]),fmt(r[3],5)])));
-      if(d.pieces_per_lot&&Object.hasOwn(DB.routes,d.route))area.append(el('p','details-caption','内置路线表列出标准 25 片/批的工时。本次求解按 '+d.pieces_per_lot+' 片/批重算 per_piece 和 per_batch 工时。'));
+        r[0],r[1]==='delay'?'等待':'加工',r[2]||'—',r[1]==='delay'?'—':(Object.hasOwn(factory.aliases,r[2])?factory.aliases[r[2]]:r[2]),fmt(r[3],5)])));
+      if(d.pieces_per_lot&&Object.hasOwn(factory.routes,d.route))area.append(el('p','details-caption','内置路线表列出标准 25 片/批的工时。本次求解按 '+d.pieces_per_lot+' 片/批重算 per_piece 和 per_batch 工时。'));
     }
   }chooser.onchange=draw;draw();
 }
@@ -764,8 +817,9 @@ function jobDownloads(){
   }
 }
 function onlineView(host){
-  const s=chosen().scene,card=el('div','solve-pane');
-  card.append(el('h2','','起始布局'),el('p','muted',s.initial_layout?'已载入 1,068 台设备的起始机位。':'使用 SMAT2022 全厂原始机位，可导入本厂的其他摆放方案。'));
+  const s=chosen().scene, factory=chosenFactory(), card=el('div','solve-pane');
+  const count=fmt(factory.plant.slots.length);
+  card.append(el('h2','','起始布局'),el('p','muted',s.initial_layout?'已载入 '+count+' 台设备的起始机位。':'使用 '+factory.title+' 的 '+count+' 个原始机位，可导入该厂区的其他摆放方案。'));
   const input=el('input');input.type='file';input.accept='.csv,.json';input.hidden=true;
   const change=btn('导入起始布局',()=>input.click(),'outline');
   function setLayout(rows,label){
@@ -774,14 +828,15 @@ function onlineView(host){
   }
   input.onchange=async()=>{
     const f=input.files[0],seq=++importSerial;if(!f)return;
-    try{const rows=await readInitial(f);if(seq===importSerial)setLayout(rows,f.name);}
+    try{const rows=await readInitial(f,factory);if(seq===importSerial)setLayout(rows,f.name);}
     catch(err){message('导入起始布局失败。'+err.message,true);}
   };
   const layoutTools=el('div','tools');layoutTools.append(change,input);
-  layoutTools.append(btn('下载原厂布局 CSV',()=>download('layout.csv',asCsv(DB.plant.slots,['equipment_name','tool_group','bay','x','y','width','height']),'text/csv;charset=utf-8')));
+  layoutTools.append(btn('下载原厂布局 CSV',()=>download(factory.factory_id+'_layout.csv',asCsv(factory.plant.slots,['equipment_name','tool_group','bay','x','y','width','height']),'text/csv;charset=utf-8')));
   if(s.initial_layout)layoutTools.append(btn('恢复原厂布局',()=>setLayout(null,chosen().label)));
   card.append(layoutTools,el('h2','','生产场景'),el('p','',chosen().label+' · '+s.demands.length+' 种产品 · '+fmt(sceneFacts(s).lots,3)+' lot'));
   card.append(el('p','muted','服务按同一份订单评估输入布局和 PPO 候选，推荐运输成本较低的方案。完成后可回放选中候选的每一步放置。'));
+  if(!factory.has_checkpoint)card.append(el('p','muted','当前厂区需要先训练模型。“在线训练”完成后可选择“用此权重推理”。'));
   const bar=el('div','tools');bar.id='jobActions';
   bar.append(btn('开始推理',()=>submitJob(),'primary'));
   if(trainingOptions)bar.append(btn('训练新模型',()=>showTab('trainonline'),'outline'));
@@ -790,7 +845,7 @@ function onlineView(host){
 function refreshRun(){
   const bar=$('jobActions');if(!bar)return;
   const start=bar.firstElementChild,dynamic=bar.lastElementChild;
-  start.disabled=inferenceBusy();
+  start.disabled=inferenceBusy()||!chosenFactory().has_checkpoint;
   start.textContent=sending?'正在提交…':'开始推理';
   dynamic.replaceChildren();
   if(liveJob){
@@ -811,7 +866,7 @@ async function apiJSON(response){
 }
 const inferenceBusy=()=>sending||!!(liveJob&&!finished(liveJob.status));
 async function submitJob(trainingId=null){
-  if(inferenceBusy())return;
+  if(inferenceBusy()||(!trainingId&&!chosenFactory().has_checkpoint))return;
   const s=chosen().scene; sending=true;refreshRun();message();
   try{
     const body={schema:'fab-job-v1',method:'rl',scenario:s};
@@ -991,8 +1046,9 @@ function trainingStatusView(host,record){
     const infer=btn('用此权重推理',()=>{
       showTab('online');submitJob(record.id);
     },'primary');
-    infer.disabled=inferenceBusy();actions.append(infer);
-    host.append(el('p','muted','推理使用当前选中的生产场景和这次训练生成的权重。'));
+    const applies=record.scene?.factory_id===chosen().scene.factory_id;
+    infer.disabled=inferenceBusy()||!applies;actions.append(infer);
+    host.append(el('p','muted',applies?'推理使用当前选中的生产场景和这次训练生成的权重。':'请恢复训练时的厂区，再使用这份权重。'));
   }
   host.append(actions);
 }
@@ -1088,12 +1144,12 @@ const cases=new Map([
   ['local',{label:'A2 / A3 · 局部验证',local:true,scene:baseline}],
   ['changed',{label:'LVHM · 产品配比变化',scene:changed}]
 ]);
-const methodsFor=c=>c.standalone?[]:c.local?['milp']:['heuristic_lp','rl'];
+const methodsFor=c=>c.standalone?[]:c.local?['milp']:c.scene.factory_id===defaultFactoryId?['heuristic_lp','rl']:['rl'];
 const methodLabel=id=>Object.hasOwn(names,id)?names[id]:'外部求解结果';
 const grade=n=>n===undefined?'—':Number(n).toFixed(2);
 const initialResult={
   kind:'e3',title:'全厂设备布局',method:'heuristic_lp',source:'第七周 · E3 全厂启发式实验',
-  plant:true,scene:baseline,before:DB.plant.slots,after:DB.e3.layout.map(r=>({...r,area:slotByName.get(r.equipment_name).area})),metrics:DB.e3.metrics
+  plant:DB.plant,scene:baseline,before:DB.plant.slots,after:DB.e3.layout.map(r=>({...r,area:factoryFor().slotByName.get(r.equipment_name).area})),metrics:DB.e3.metrics
 };
 const rlResult={kind:'rl',title:'Double DQN 训练与布局回放',method:'rl',source:'期中汇报 · 原槽位 Double DQN',scene:baseline};
 function localRow(s,original){
@@ -1102,11 +1158,12 @@ function localRow(s,original){
     bay:s.bay,x:s.position_x,y:s.position_y,width:s.width,height:s.height,slot_name:s.slot_name};
 }
 const ls=DB.local.summary;
-const localResult={kind:'local',title:'A2 / A3 区域布局',method:'milp',local:true,plant:true,scene:baseline,
+const localResult={kind:'local',title:'A2 / A3 区域布局',method:'milp',local:true,plant:DB.plant,scene:baseline,
   source:'第六周 · A2 / A3 区域 MILP',before:DB.local.slots.map(s=>localRow(s,true)),after:DB.local.slots.map(s=>localRow(s,false)),
   metrics:{reference_cost:ls.reference_affected_cost,optimized_cost:ls.objective,cost_reduction_pct:ls.improvement_local*100,elapsed_sec:ls.solver_seconds}};
 let currentCase='baseline',method='heuristic_lp',result=initialResult,tab='map',cleanup=null,focused='',counter=0,importSerial=0;
 const chosen=()=>cases.get(currentCase);
+const chosenFactory=()=>factoryFor(chosen().scene?.factory_id);
 function registryId(s,m){return m+'|'+sceneKey(s);}
 function findResult(c,m){
   if(c.standalone)return c.result;
@@ -1152,7 +1209,7 @@ function switches(){
     const available=!!findResult(c,m),row=el('label','method'+(method===m?' active':''));
     const radio=el('input');radio.type='radio';radio.name='method';radio.checked=method===m;radio.value=m;
     radio.onchange=()=>{method=m;result=null;tab=onlineAvailable()?'online':'pending';focused='';message();render();};
-    row.append(radio,el('span','',methodLabel(m)),el('small','',hosted&&m==='rl'&&!c.local?'在线求解':available?'已归档':'待求解'));host.append(row);
+    row.append(radio,el('span','',methodLabel(m)),el('small','',hosted&&m==='rl'&&!c.local&&chosenFactory().online?'在线求解':available?'已归档':'待求解'));host.append(row);
   }
   if(c.standalone)host.append(el('p','muted','独立布局文件'));
   const saved=findResult(c,method);
@@ -1163,7 +1220,7 @@ function switches(){
   $('inputFacts').replaceChildren();
   if(c.standalone){$('inputFacts').append(fact('文件类型','独立布局'),fact('设备数',fmt(c.result.after.length)));return;}
   if(c.local){$('inputFacts').append(fact('研究区域','A2 / A3'),fact('局部设备位','48'),fact('区域加工工序','59'));return;}
-  const f=sceneFacts(c.scene);$('inputFacts').append(fact('计划周期',fmt(c.scene.horizon_min/1440,2)+' 天'),fact('产品 / 路线数',c.scene.demands.length+' / '+f.routes),fact('需求合计',fmt(f.lots,3)+' lot'));
+  const f=sceneFacts(c.scene);$('inputFacts').append(fact('生产设备',fmt(chosenFactory().plant.slots.length)+' 台'),fact('计划周期',fmt(c.scene.horizon_min/1440,2)+' 天'),fact('产品 / 路线数',c.scene.demands.length+' / '+f.routes),fact('需求合计',fmt(f.lots,3)+' lot'));
 }
 function metric(label,value,unit='',featured=false){
   const m=el('div','metric'+(featured?' featured':'')),b=el('b','',value);
@@ -1172,7 +1229,7 @@ function metric(label,value,unit='',featured=false){
 function metrics(){
   const box=$('kpis'),c=chosen();box.replaceChildren();
   if(!result){
-    const f=sceneFacts(c.scene);box.append(metric(c.local?'局部设备位':'固定生产设备',c.local?'48':'1,068','台',true),metric('产品需求',fmt(f.lots,3),'lot'),metric(c.local?'区域加工工序':'路线加工工序',fmt(c.local?59:f.steps),'道'),metric('有效产能系数',fmt(c.scene.effective_time_fraction*100,2),'%'));return;
+    const f=sceneFacts(c.scene);box.append(metric(c.local?'局部设备位':'生产设备',fmt(c.local?48:chosenFactory().plant.slots.length),'台',true),metric('产品需求',fmt(f.lots,3),'lot'),metric(c.local?'区域加工工序':'路线加工工序',fmt(c.local?59:f.steps),'道'),metric('有效产能系数',fmt(c.scene.effective_time_fraction*100,2),'%'));return;
   }
   const r=result,m=r.metrics||{};
   if(r.kind==='rl'){
@@ -1198,7 +1255,7 @@ function resultTabs(){
   }
   return tabs;
 }
-function onlineAvailable(){return hosted&&method==='rl'&&!chosen().local&&!chosen().standalone;}
+function onlineAvailable(){return hosted&&method==='rl'&&!chosen().local&&!chosen().standalone&&chosenFactory().online;}
 function layoutTabs(){
   const c=chosen(),r=result;if(!r)return [['pending','场景状态'],['inputs','输入数据']];
   if(r.kind==='rl')return [['replay','布局回放'],['chart','训练评估'],['inputs','输入数据']];
@@ -1318,7 +1375,7 @@ function toggleExpanded(){document.body.classList.toggle('enlarged');syncExpande
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.contains('enlarged')&&!$('dialog').open)toggleExpanded();});
 function render(){
   const c=chosen(),r=result;switches();metrics();
-  $('context').textContent=c.standalone?'外部文件  /  布局查看':('SMAT2022 · LVHM_E  /  '+(c.local?'区域验证':'全厂规划'));
+  $('context').textContent=c.standalone?'外部文件  /  布局查看':(chosenFactory().title+'  /  '+(c.local?'区域验证':'全厂规划'));
   showTab(tab,focused);jobDownloads();
 }
 function exportJob(){
@@ -1332,7 +1389,7 @@ function guide(){
     section(body,'查看归档','选择求解方法后点“查看离线结果”，可查看已有启发式实验或第 95 轮设备放置回放。');
     section(body,'运行全厂 PPO','导入生产场景，按需更换起始布局，点击“开始推理”。服务按本次订单评估输入布局和 PPO 候选的运输成本。打开“指标对照”可查看每个候选的成绩，再回放选中候选的真实动作。');
     if(trainingOptions)section(body,'训练和使用新模型','打开“在线训练”，选择轮数后点击“开始训练”。训练完成后，点击“用此权重推理”即可在当前场景生成布局，也可以从训练记录恢复原训练场景。');
-    section(body,'切换生产输入','接受场景 XLSX、CSV、JSON 或 SMT2020 order.txt。订单按 E1 的稳态到达率折算为 7 天需求，需求缩放系数为 0.25。JSON 支持更改计划期和产能系数。');
+    section(body,'切换厂区和生产输入','通过“生产场景”选择厂区。每个厂区有自己的设备清单、机位与有向轨道。可导入场景 XLSX、CSV、JSON 或 SMT2020 order.txt。带厂区编号的 JSON 可直接选择已经安装的厂区。');
     body.append(btn('下载基准场景 XLSX',()=>downloadTemplate('baseline')),btn('下载配比变化 XLSX',()=>downloadTemplate('changed')));
     if(hosted)body.append(jobDownload('下载 SMT2020 订单 TXT','/api/templates/order.txt'));
     section(body,'查看外部布局','CSV 至少提供 equipment_name、x、y 三列。可补充 tool_group、bay、width、height。含 layout.csv 和同目录 summary.json 或 e3_summary.json 的 ZIP 也可导入。');
@@ -1354,10 +1411,15 @@ function sourceInfo(){
   });
 }
 function downloadTemplate(k){download(k==='changed'?'02_产品配比变化.xlsx':'01_基准生产场景.xlsx',b64Bytes(DB.templates[k]),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');}
+function downloadCurrentTemplate(){
+  const factory=chosenFactory();
+  if(factory.factory_id===defaultFactoryId){downloadTemplate('baseline');return;}
+  download('生产场景_'+factory.factory_id+'.json',JSON.stringify({schema:'fab-job-v1',method:'rl',scenario:factory.scene},null,2),'application/json');
+}
 async function importScene(file){
   if(!file)return;const seq=++importSerial;
   try{
-    const s=await readSceneFile(file);if(seq!==importSerial)return;
+    const s=await readSceneFile(file,chosenFactory());if(seq!==importSerial)return;
     const wasTraining=tab==='trainonline';
     const id=caseForScene(s,file.name);chooseCase(id,hosted?'rl':method);
     if(wasTraining&&onlineAvailable())showTab('trainonline');message('已导入 '+file.name+'。');
@@ -1386,7 +1448,7 @@ $('cases').onchange=()=>{
   if(wasTraining&&onlineAvailable())showTab('trainonline');
 };
 $('rlRemote').onclick=()=>showTab('online');
-$('loadResult').onclick=showResult;$('exportJob').onclick=exportJob;$('template').onclick=()=>downloadTemplate('baseline');
+$('loadResult').onclick=showResult;$('exportJob').onclick=exportJob;$('template').onclick=downloadCurrentTemplate;
 $('guide').onclick=guide;$('source').onclick=sourceInfo;$('closeDialog').onclick=()=>$('dialog').close();
 $('dialog').onclick=e=>{if(e.target===$('dialog')){const b=$('dialog').getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)$('dialog').close();}};
 $('showInputs').onclick=()=>showTab('inputs');
@@ -1406,6 +1468,21 @@ async function startWorkbench(){
     hosted=schema?.properties?.schema?.const==='fab-job-v1';
     if(hosted)configureTraining(schema);
   }catch{hosted=false;}
+  if(hosted){
+    try{
+      const response=await fetch('/api/factories',{cache:'no-store',signal:AbortSignal.timeout(6000)});
+      const catalog=response.ok?(await response.json()).factories:[];
+      for(const raw of catalog??[]){
+        try{
+          const factory=prepareFactory(raw,true),id=factory.factory_id;
+          if(id!==defaultFactoryId&&!factories.has(id)){
+            factories.set(id,factory);
+            addCase('factory:'+id,{label:factory.title+' · '+fmt(factory.plant.slots.length)+' 台设备',scene:factory.scene});
+          }
+        }catch(err){console.warn('厂区资料无法载入',err);}
+      }
+    }catch{}
+  }
   if(seq!==importSerial){render();return;}
   message();
   if(hosted){

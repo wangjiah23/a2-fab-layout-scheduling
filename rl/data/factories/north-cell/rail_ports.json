@@ -1,0 +1,1954 @@
+{
+  "Address": [
+    {
+      "NAME": "NA1-G0",
+      "POSITION_X": -3280.0,
+      "POSITION_Y": 2100
+    },
+    {
+      "NAME": "NA1-G1",
+      "POSITION_X": 3280.0,
+      "POSITION_Y": 2100
+    },
+    {
+      "NAME": "NA1-I0",
+      "POSITION_X": -3280.0,
+      "POSITION_Y": 5000
+    },
+    {
+      "NAME": "NA1-I1",
+      "POSITION_X": 3280.0,
+      "POSITION_Y": 5000
+    },
+    {
+      "NAME": "NA1-O0",
+      "POSITION_X": -3280.0,
+      "POSITION_Y": 137300
+    },
+    {
+      "NAME": "NA1-O1",
+      "POSITION_X": 3280.0,
+      "POSITION_Y": 137300
+    },
+    {
+      "NAME": "NA2-G0",
+      "POSITION_X": 15045.336500000001,
+      "POSITION_Y": 2100
+    },
+    {
+      "NAME": "NA2-G1",
+      "POSITION_X": 21605.3365,
+      "POSITION_Y": 2100
+    },
+    {
+      "NAME": "NA2-I0",
+      "POSITION_X": 15045.336500000001,
+      "POSITION_Y": 5000
+    },
+    {
+      "NAME": "NA2-I1",
+      "POSITION_X": 21605.3365,
+      "POSITION_Y": 5000
+    },
+    {
+      "NAME": "NA2-O0",
+      "POSITION_X": 15045.336500000001,
+      "POSITION_Y": 137300
+    },
+    {
+      "NAME": "NA2-O1",
+      "POSITION_X": 21605.3365,
+      "POSITION_Y": 137300
+    },
+    {
+      "NAME": "NA3-G0",
+      "POSITION_X": 33370.673,
+      "POSITION_Y": 2100
+    },
+    {
+      "NAME": "NA3-G1",
+      "POSITION_X": 39930.673,
+      "POSITION_Y": 2100
+    },
+    {
+      "NAME": "NA3-I0",
+      "POSITION_X": 33370.673,
+      "POSITION_Y": 5000
+    },
+    {
+      "NAME": "NA3-I1",
+      "POSITION_X": 39930.673,
+      "POSITION_Y": 5000
+    },
+    {
+      "NAME": "NA3-O0",
+      "POSITION_X": 33370.673,
+      "POSITION_Y": 137300
+    },
+    {
+      "NAME": "NA3-O1",
+      "POSITION_X": 39930.673,
+      "POSITION_Y": 137300
+    },
+    {
+      "NAME": "NA4-G0",
+      "POSITION_X": 51696.0095,
+      "POSITION_Y": 2100
+    },
+    {
+      "NAME": "NA4-G1",
+      "POSITION_X": 58256.0095,
+      "POSITION_Y": 2100
+    },
+    {
+      "NAME": "NA4-I0",
+      "POSITION_X": 51696.0095,
+      "POSITION_Y": 5000
+    },
+    {
+      "NAME": "NA4-I1",
+      "POSITION_X": 58256.0095,
+      "POSITION_Y": 5000
+    },
+    {
+      "NAME": "NA4-O0",
+      "POSITION_X": 51696.0095,
+      "POSITION_Y": 137300
+    },
+    {
+      "NAME": "NA4-O1",
+      "POSITION_X": 58256.0095,
+      "POSITION_Y": 137300
+    },
+    {
+      "NAME": "NB1-G0",
+      "POSITION_X": 12442.66825,
+      "POSITION_Y": -2100
+    },
+    {
+      "NAME": "NB1-G1",
+      "POSITION_X": 5882.668250000001,
+      "POSITION_Y": -2100
+    },
+    {
+      "NAME": "NB1-I0",
+      "POSITION_X": 12442.66825,
+      "POSITION_Y": -5000
+    },
+    {
+      "NAME": "NB1-I1",
+      "POSITION_X": 5882.668250000001,
+      "POSITION_Y": -5000
+    },
+    {
+      "NAME": "NB1-O0",
+      "POSITION_X": 12442.66825,
+      "POSITION_Y": -137300
+    },
+    {
+      "NAME": "NB1-O1",
+      "POSITION_X": 5882.668250000001,
+      "POSITION_Y": -137300
+    },
+    {
+      "NAME": "NB2-G0",
+      "POSITION_X": 30768.00475,
+      "POSITION_Y": -2100
+    },
+    {
+      "NAME": "NB2-G1",
+      "POSITION_X": 24208.00475,
+      "POSITION_Y": -2100
+    },
+    {
+      "NAME": "NB2-I0",
+      "POSITION_X": 30768.00475,
+      "POSITION_Y": -5000
+    },
+    {
+      "NAME": "NB2-I1",
+      "POSITION_X": 24208.00475,
+      "POSITION_Y": -5000
+    },
+    {
+      "NAME": "NB2-O0",
+      "POSITION_X": 30768.00475,
+      "POSITION_Y": -137300
+    },
+    {
+      "NAME": "NB2-O1",
+      "POSITION_X": 24208.00475,
+      "POSITION_Y": -137300
+    },
+    {
+      "NAME": "NB3-G0",
+      "POSITION_X": 49093.341250000005,
+      "POSITION_Y": -2100
+    },
+    {
+      "NAME": "NB3-G1",
+      "POSITION_X": 42533.341250000005,
+      "POSITION_Y": -2100
+    },
+    {
+      "NAME": "NB3-I0",
+      "POSITION_X": 49093.341250000005,
+      "POSITION_Y": -5000
+    },
+    {
+      "NAME": "NB3-I1",
+      "POSITION_X": 42533.341250000005,
+      "POSITION_Y": -5000
+    },
+    {
+      "NAME": "NB3-O0",
+      "POSITION_X": 49093.341250000005,
+      "POSITION_Y": -137300
+    },
+    {
+      "NAME": "NB3-O1",
+      "POSITION_X": 42533.341250000005,
+      "POSITION_Y": -137300
+    },
+    {
+      "NAME": "spine-west-1",
+      "POSITION_X": -8280.0,
+      "POSITION_Y": 2100
+    },
+    {
+      "NAME": "spine-east-1",
+      "POSITION_X": 63256.0095,
+      "POSITION_Y": 2100
+    },
+    {
+      "NAME": "spine-west--1",
+      "POSITION_X": -8280.0,
+      "POSITION_Y": -2100
+    },
+    {
+      "NAME": "spine-east--1",
+      "POSITION_X": 63256.0095,
+      "POSITION_Y": -2100
+    }
+  ],
+  "Rail": [
+    {
+      "NAME": "NL-001",
+      "FROM_NODE": "NA1-G0",
+      "TO_NODE": "NA1-I0",
+      "BAY_NAME": "NA1"
+    },
+    {
+      "NAME": "NL-002",
+      "FROM_NODE": "NA1-I0",
+      "TO_NODE": "NA1-O0",
+      "BAY_NAME": "NA1"
+    },
+    {
+      "NAME": "NL-003",
+      "FROM_NODE": "NA1-O0",
+      "TO_NODE": "NA1-O1",
+      "BAY_NAME": "NA1"
+    },
+    {
+      "NAME": "NL-004",
+      "FROM_NODE": "NA1-O1",
+      "TO_NODE": "NA1-I1",
+      "BAY_NAME": "NA1"
+    },
+    {
+      "NAME": "NL-005",
+      "FROM_NODE": "NA1-I1",
+      "TO_NODE": "NA1-G1",
+      "BAY_NAME": "NA1"
+    },
+    {
+      "NAME": "NL-006",
+      "FROM_NODE": "NA2-G0",
+      "TO_NODE": "NA2-I0",
+      "BAY_NAME": "NA2"
+    },
+    {
+      "NAME": "NL-007",
+      "FROM_NODE": "NA2-I0",
+      "TO_NODE": "NA2-O0",
+      "BAY_NAME": "NA2"
+    },
+    {
+      "NAME": "NL-008",
+      "FROM_NODE": "NA2-O0",
+      "TO_NODE": "NA2-O1",
+      "BAY_NAME": "NA2"
+    },
+    {
+      "NAME": "NL-009",
+      "FROM_NODE": "NA2-O1",
+      "TO_NODE": "NA2-I1",
+      "BAY_NAME": "NA2"
+    },
+    {
+      "NAME": "NL-010",
+      "FROM_NODE": "NA2-I1",
+      "TO_NODE": "NA2-G1",
+      "BAY_NAME": "NA2"
+    },
+    {
+      "NAME": "NL-011",
+      "FROM_NODE": "NA3-G0",
+      "TO_NODE": "NA3-I0",
+      "BAY_NAME": "NA3"
+    },
+    {
+      "NAME": "NL-012",
+      "FROM_NODE": "NA3-I0",
+      "TO_NODE": "NA3-O0",
+      "BAY_NAME": "NA3"
+    },
+    {
+      "NAME": "NL-013",
+      "FROM_NODE": "NA3-O0",
+      "TO_NODE": "NA3-O1",
+      "BAY_NAME": "NA3"
+    },
+    {
+      "NAME": "NL-014",
+      "FROM_NODE": "NA3-O1",
+      "TO_NODE": "NA3-I1",
+      "BAY_NAME": "NA3"
+    },
+    {
+      "NAME": "NL-015",
+      "FROM_NODE": "NA3-I1",
+      "TO_NODE": "NA3-G1",
+      "BAY_NAME": "NA3"
+    },
+    {
+      "NAME": "NL-016",
+      "FROM_NODE": "NA4-G0",
+      "TO_NODE": "NA4-I0",
+      "BAY_NAME": "NA4"
+    },
+    {
+      "NAME": "NL-017",
+      "FROM_NODE": "NA4-I0",
+      "TO_NODE": "NA4-O0",
+      "BAY_NAME": "NA4"
+    },
+    {
+      "NAME": "NL-018",
+      "FROM_NODE": "NA4-O0",
+      "TO_NODE": "NA4-O1",
+      "BAY_NAME": "NA4"
+    },
+    {
+      "NAME": "NL-019",
+      "FROM_NODE": "NA4-O1",
+      "TO_NODE": "NA4-I1",
+      "BAY_NAME": "NA4"
+    },
+    {
+      "NAME": "NL-020",
+      "FROM_NODE": "NA4-I1",
+      "TO_NODE": "NA4-G1",
+      "BAY_NAME": "NA4"
+    },
+    {
+      "NAME": "NL-021",
+      "FROM_NODE": "NB1-G0",
+      "TO_NODE": "NB1-I0",
+      "BAY_NAME": "NB1"
+    },
+    {
+      "NAME": "NL-022",
+      "FROM_NODE": "NB1-I0",
+      "TO_NODE": "NB1-O0",
+      "BAY_NAME": "NB1"
+    },
+    {
+      "NAME": "NL-023",
+      "FROM_NODE": "NB1-O0",
+      "TO_NODE": "NB1-O1",
+      "BAY_NAME": "NB1"
+    },
+    {
+      "NAME": "NL-024",
+      "FROM_NODE": "NB1-O1",
+      "TO_NODE": "NB1-I1",
+      "BAY_NAME": "NB1"
+    },
+    {
+      "NAME": "NL-025",
+      "FROM_NODE": "NB1-I1",
+      "TO_NODE": "NB1-G1",
+      "BAY_NAME": "NB1"
+    },
+    {
+      "NAME": "NL-026",
+      "FROM_NODE": "NB2-G0",
+      "TO_NODE": "NB2-I0",
+      "BAY_NAME": "NB2"
+    },
+    {
+      "NAME": "NL-027",
+      "FROM_NODE": "NB2-I0",
+      "TO_NODE": "NB2-O0",
+      "BAY_NAME": "NB2"
+    },
+    {
+      "NAME": "NL-028",
+      "FROM_NODE": "NB2-O0",
+      "TO_NODE": "NB2-O1",
+      "BAY_NAME": "NB2"
+    },
+    {
+      "NAME": "NL-029",
+      "FROM_NODE": "NB2-O1",
+      "TO_NODE": "NB2-I1",
+      "BAY_NAME": "NB2"
+    },
+    {
+      "NAME": "NL-030",
+      "FROM_NODE": "NB2-I1",
+      "TO_NODE": "NB2-G1",
+      "BAY_NAME": "NB2"
+    },
+    {
+      "NAME": "NL-031",
+      "FROM_NODE": "NB3-G0",
+      "TO_NODE": "NB3-I0",
+      "BAY_NAME": "NB3"
+    },
+    {
+      "NAME": "NL-032",
+      "FROM_NODE": "NB3-I0",
+      "TO_NODE": "NB3-O0",
+      "BAY_NAME": "NB3"
+    },
+    {
+      "NAME": "NL-033",
+      "FROM_NODE": "NB3-O0",
+      "TO_NODE": "NB3-O1",
+      "BAY_NAME": "NB3"
+    },
+    {
+      "NAME": "NL-034",
+      "FROM_NODE": "NB3-O1",
+      "TO_NODE": "NB3-I1",
+      "BAY_NAME": "NB3"
+    },
+    {
+      "NAME": "NL-035",
+      "FROM_NODE": "NB3-I1",
+      "TO_NODE": "NB3-G1",
+      "BAY_NAME": "NB3"
+    },
+    {
+      "NAME": "NL-036",
+      "FROM_NODE": "spine-west-1",
+      "TO_NODE": "NA1-G0",
+      "BAY_NAME": "NAisle"
+    },
+    {
+      "NAME": "NL-037",
+      "FROM_NODE": "NA1-G0",
+      "TO_NODE": "NA1-G1",
+      "BAY_NAME": "NAisle"
+    },
+    {
+      "NAME": "NL-038",
+      "FROM_NODE": "NA1-G1",
+      "TO_NODE": "NA2-G0",
+      "BAY_NAME": "NAisle"
+    },
+    {
+      "NAME": "NL-039",
+      "FROM_NODE": "NA2-G0",
+      "TO_NODE": "NA2-G1",
+      "BAY_NAME": "NAisle"
+    },
+    {
+      "NAME": "NL-040",
+      "FROM_NODE": "NA2-G1",
+      "TO_NODE": "NA3-G0",
+      "BAY_NAME": "NAisle"
+    },
+    {
+      "NAME": "NL-041",
+      "FROM_NODE": "NA3-G0",
+      "TO_NODE": "NA3-G1",
+      "BAY_NAME": "NAisle"
+    },
+    {
+      "NAME": "NL-042",
+      "FROM_NODE": "NA3-G1",
+      "TO_NODE": "NA4-G0",
+      "BAY_NAME": "NAisle"
+    },
+    {
+      "NAME": "NL-043",
+      "FROM_NODE": "NA4-G0",
+      "TO_NODE": "NA4-G1",
+      "BAY_NAME": "NAisle"
+    },
+    {
+      "NAME": "NL-044",
+      "FROM_NODE": "NA4-G1",
+      "TO_NODE": "spine-east-1",
+      "BAY_NAME": "NAisle"
+    },
+    {
+      "NAME": "NL-045",
+      "FROM_NODE": "spine-east--1",
+      "TO_NODE": "NB3-G0",
+      "BAY_NAME": "NAisle"
+    },
+    {
+      "NAME": "NL-046",
+      "FROM_NODE": "NB3-G0",
+      "TO_NODE": "NB3-G1",
+      "BAY_NAME": "NAisle"
+    },
+    {
+      "NAME": "NL-047",
+      "FROM_NODE": "NB3-G1",
+      "TO_NODE": "NB2-G0",
+      "BAY_NAME": "NAisle"
+    },
+    {
+      "NAME": "NL-048",
+      "FROM_NODE": "NB2-G0",
+      "TO_NODE": "NB2-G1",
+      "BAY_NAME": "NAisle"
+    },
+    {
+      "NAME": "NL-049",
+      "FROM_NODE": "NB2-G1",
+      "TO_NODE": "NB1-G0",
+      "BAY_NAME": "NAisle"
+    },
+    {
+      "NAME": "NL-050",
+      "FROM_NODE": "NB1-G0",
+      "TO_NODE": "NB1-G1",
+      "BAY_NAME": "NAisle"
+    },
+    {
+      "NAME": "NL-051",
+      "FROM_NODE": "NB1-G1",
+      "TO_NODE": "spine-west--1",
+      "BAY_NAME": "NAisle"
+    },
+    {
+      "NAME": "NL-052",
+      "FROM_NODE": "spine-east-1",
+      "TO_NODE": "spine-east--1",
+      "BAY_NAME": "NAisle"
+    },
+    {
+      "NAME": "NL-053",
+      "FROM_NODE": "spine-west--1",
+      "TO_NODE": "spine-west-1",
+      "BAY_NAME": "NAisle"
+    }
+  ],
+  "ports": [
+    {
+      "name": "LITH0101",
+      "port_name": "LITH0101-NEW-PORT",
+      "rail_name": "NL-002",
+      "port_distance": 7350.0
+    },
+    {
+      "name": "LITH0109",
+      "port_name": "LITH0109-NEW-PORT",
+      "rail_name": "NL-002",
+      "port_distance": 14700.0
+    },
+    {
+      "name": "ECH0101",
+      "port_name": "ECH0101-NEW-PORT",
+      "rail_name": "NL-002",
+      "port_distance": 22050.0
+    },
+    {
+      "name": "ECH0104",
+      "port_name": "ECH0104-NEW-PORT",
+      "rail_name": "NL-002",
+      "port_distance": 29400.0
+    },
+    {
+      "name": "ECH0108",
+      "port_name": "ECH0108-NEW-PORT",
+      "rail_name": "NL-002",
+      "port_distance": 36750.0
+    },
+    {
+      "name": "ECH0112",
+      "port_name": "ECH0112-NEW-PORT",
+      "rail_name": "NL-002",
+      "port_distance": 44100.0
+    },
+    {
+      "name": "LITH0117",
+      "port_name": "LITH0117-NEW-PORT",
+      "rail_name": "NL-002",
+      "port_distance": 51450.0
+    },
+    {
+      "name": "ECH0122",
+      "port_name": "ECH0122-NEW-PORT",
+      "rail_name": "NL-002",
+      "port_distance": 58800.0
+    },
+    {
+      "name": "LITH0125",
+      "port_name": "LITH0125-NEW-PORT",
+      "rail_name": "NL-002",
+      "port_distance": 66150.0
+    },
+    {
+      "name": "LITH0126",
+      "port_name": "LITH0126-NEW-PORT",
+      "rail_name": "NL-002",
+      "port_distance": 73500.0
+    },
+    {
+      "name": "LITH0127",
+      "port_name": "LITH0127-NEW-PORT",
+      "rail_name": "NL-002",
+      "port_distance": 80850.0
+    },
+    {
+      "name": "LITH0128",
+      "port_name": "LITH0128-NEW-PORT",
+      "rail_name": "NL-002",
+      "port_distance": 88200.0
+    },
+    {
+      "name": "LITH0129",
+      "port_name": "LITH0129-NEW-PORT",
+      "rail_name": "NL-002",
+      "port_distance": 95550.0
+    },
+    {
+      "name": "ECH0127",
+      "port_name": "ECH0127-NEW-PORT",
+      "rail_name": "NL-002",
+      "port_distance": 102900.0
+    },
+    {
+      "name": "ECH0132",
+      "port_name": "ECH0132-NEW-PORT",
+      "rail_name": "NL-002",
+      "port_distance": 110250.0
+    },
+    {
+      "name": "LITH0140",
+      "port_name": "LITH0140-NEW-PORT",
+      "rail_name": "NL-002",
+      "port_distance": 117600.0
+    },
+    {
+      "name": "LITH0133",
+      "port_name": "LITH0133-NEW-PORT",
+      "rail_name": "NL-002",
+      "port_distance": 124950.0
+    },
+    {
+      "name": "LITH0132",
+      "port_name": "LITH0132-NEW-PORT",
+      "rail_name": "NL-004",
+      "port_distance": 7350.0
+    },
+    {
+      "name": "LITH0131",
+      "port_name": "LITH0131-NEW-PORT",
+      "rail_name": "NL-004",
+      "port_distance": 14700.0
+    },
+    {
+      "name": "LITH0130",
+      "port_name": "LITH0130-NEW-PORT",
+      "rail_name": "NL-004",
+      "port_distance": 22050.0
+    },
+    {
+      "name": "ECH0137",
+      "port_name": "ECH0137-NEW-PORT",
+      "rail_name": "NL-004",
+      "port_distance": 29400.0
+    },
+    {
+      "name": "LITH0147",
+      "port_name": "LITH0147-NEW-PORT",
+      "rail_name": "NL-004",
+      "port_distance": 36750.0
+    },
+    {
+      "name": "LITH0154",
+      "port_name": "LITH0154-NEW-PORT",
+      "rail_name": "NL-004",
+      "port_distance": 44100.0
+    },
+    {
+      "name": "ECH0152",
+      "port_name": "ECH0152-NEW-PORT",
+      "rail_name": "NL-004",
+      "port_distance": 51450.0
+    },
+    {
+      "name": "ECH0155",
+      "port_name": "ECH0155-NEW-PORT",
+      "rail_name": "NL-004",
+      "port_distance": 58800.0
+    },
+    {
+      "name": "LITH0166",
+      "port_name": "LITH0166-NEW-PORT",
+      "rail_name": "NL-004",
+      "port_distance": 66150.0
+    },
+    {
+      "name": "LITH0157",
+      "port_name": "LITH0157-NEW-PORT",
+      "rail_name": "NL-004",
+      "port_distance": 73500.0
+    },
+    {
+      "name": "ECH0168",
+      "port_name": "ECH0168-NEW-PORT",
+      "rail_name": "NL-004",
+      "port_distance": 80850.0
+    },
+    {
+      "name": "ECH0164",
+      "port_name": "ECH0164-NEW-PORT",
+      "rail_name": "NL-004",
+      "port_distance": 88200.0
+    },
+    {
+      "name": "ECH0163",
+      "port_name": "ECH0163-NEW-PORT",
+      "rail_name": "NL-004",
+      "port_distance": 95550.0
+    },
+    {
+      "name": "ECH0159",
+      "port_name": "ECH0159-NEW-PORT",
+      "rail_name": "NL-004",
+      "port_distance": 102900.0
+    },
+    {
+      "name": "LITH0175",
+      "port_name": "LITH0175-NEW-PORT",
+      "rail_name": "NL-004",
+      "port_distance": 110250.0
+    },
+    {
+      "name": "LITH0184",
+      "port_name": "LITH0184-NEW-PORT",
+      "rail_name": "NL-004",
+      "port_distance": 117600.0
+    },
+    {
+      "name": "LITH0185",
+      "port_name": "LITH0185-NEW-PORT",
+      "rail_name": "NL-004",
+      "port_distance": 124950.0
+    },
+    {
+      "name": "LITH0186",
+      "port_name": "LITH0186-NEW-PORT",
+      "rail_name": "NL-007",
+      "port_distance": 7350.0
+    },
+    {
+      "name": "LITH0187",
+      "port_name": "LITH0187-NEW-PORT",
+      "rail_name": "NL-007",
+      "port_distance": 14700.0
+    },
+    {
+      "name": "LITH0188",
+      "port_name": "LITH0188-NEW-PORT",
+      "rail_name": "NL-007",
+      "port_distance": 22050.0
+    },
+    {
+      "name": "LITH0189",
+      "port_name": "LITH0189-NEW-PORT",
+      "rail_name": "NL-007",
+      "port_distance": 29400.0
+    },
+    {
+      "name": "ECH0172",
+      "port_name": "ECH0172-NEW-PORT",
+      "rail_name": "NL-007",
+      "port_distance": 36750.0
+    },
+    {
+      "name": "ECH0176",
+      "port_name": "ECH0176-NEW-PORT",
+      "rail_name": "NL-007",
+      "port_distance": 44100.0
+    },
+    {
+      "name": "LITH0207",
+      "port_name": "LITH0207-NEW-PORT",
+      "rail_name": "NL-007",
+      "port_distance": 51450.0
+    },
+    {
+      "name": "LITH0204",
+      "port_name": "LITH0204-NEW-PORT",
+      "rail_name": "NL-007",
+      "port_distance": 58800.0
+    },
+    {
+      "name": "LITH0203",
+      "port_name": "LITH0203-NEW-PORT",
+      "rail_name": "NL-007",
+      "port_distance": 66150.0
+    },
+    {
+      "name": "LITH0198",
+      "port_name": "LITH0198-NEW-PORT",
+      "rail_name": "NL-007",
+      "port_distance": 73500.0
+    },
+    {
+      "name": "LITH0193",
+      "port_name": "LITH0193-NEW-PORT",
+      "rail_name": "NL-007",
+      "port_distance": 80850.0
+    },
+    {
+      "name": "LITH0210",
+      "port_name": "LITH0210-NEW-PORT",
+      "rail_name": "NL-007",
+      "port_distance": 88200.0
+    },
+    {
+      "name": "LITH0213",
+      "port_name": "LITH0213-NEW-PORT",
+      "rail_name": "NL-007",
+      "port_distance": 95550.0
+    },
+    {
+      "name": "LITH0214",
+      "port_name": "LITH0214-NEW-PORT",
+      "rail_name": "NL-007",
+      "port_distance": 102900.0
+    },
+    {
+      "name": "LITH0218",
+      "port_name": "LITH0218-NEW-PORT",
+      "rail_name": "NL-007",
+      "port_distance": 110250.0
+    },
+    {
+      "name": "LITH0222",
+      "port_name": "LITH0222-NEW-PORT",
+      "rail_name": "NL-007",
+      "port_distance": 117600.0
+    },
+    {
+      "name": "LITH0227",
+      "port_name": "LITH0227-NEW-PORT",
+      "rail_name": "NL-007",
+      "port_distance": 124950.0
+    },
+    {
+      "name": "LITH0228",
+      "port_name": "LITH0228-NEW-PORT",
+      "rail_name": "NL-009",
+      "port_distance": 7350.0
+    },
+    {
+      "name": "ECH0198",
+      "port_name": "ECH0198-NEW-PORT",
+      "rail_name": "NL-009",
+      "port_distance": 14700.0
+    },
+    {
+      "name": "ECH0202",
+      "port_name": "ECH0202-NEW-PORT",
+      "rail_name": "NL-009",
+      "port_distance": 22050.0
+    },
+    {
+      "name": "LITH0248",
+      "port_name": "LITH0248-NEW-PORT",
+      "rail_name": "NL-009",
+      "port_distance": 29400.0
+    },
+    {
+      "name": "LITH0247",
+      "port_name": "LITH0247-NEW-PORT",
+      "rail_name": "NL-009",
+      "port_distance": 36750.0
+    },
+    {
+      "name": "LITH0246",
+      "port_name": "LITH0246-NEW-PORT",
+      "rail_name": "NL-009",
+      "port_distance": 44100.0
+    },
+    {
+      "name": "LITH0245",
+      "port_name": "LITH0245-NEW-PORT",
+      "rail_name": "NL-009",
+      "port_distance": 51450.0
+    },
+    {
+      "name": "LITH0239",
+      "port_name": "LITH0239-NEW-PORT",
+      "rail_name": "NL-009",
+      "port_distance": 58800.0
+    },
+    {
+      "name": "LITH0233",
+      "port_name": "LITH0233-NEW-PORT",
+      "rail_name": "NL-009",
+      "port_distance": 66150.0
+    },
+    {
+      "name": "ECH0217",
+      "port_name": "ECH0217-NEW-PORT",
+      "rail_name": "NL-009",
+      "port_distance": 73500.0
+    },
+    {
+      "name": "ECH0215",
+      "port_name": "ECH0215-NEW-PORT",
+      "rail_name": "NL-009",
+      "port_distance": 80850.0
+    },
+    {
+      "name": "ECH0211",
+      "port_name": "ECH0211-NEW-PORT",
+      "rail_name": "NL-009",
+      "port_distance": 88200.0
+    },
+    {
+      "name": "ECH0206",
+      "port_name": "ECH0206-NEW-PORT",
+      "rail_name": "NL-009",
+      "port_distance": 95550.0
+    },
+    {
+      "name": "LITH0250",
+      "port_name": "LITH0250-NEW-PORT",
+      "rail_name": "NL-009",
+      "port_distance": 102900.0
+    },
+    {
+      "name": "LITH0251",
+      "port_name": "LITH0251-NEW-PORT",
+      "rail_name": "NL-009",
+      "port_distance": 110250.0
+    },
+    {
+      "name": "LITH0266",
+      "port_name": "LITH0266-NEW-PORT",
+      "rail_name": "NL-009",
+      "port_distance": 117600.0
+    },
+    {
+      "name": "ECH0219",
+      "port_name": "ECH0219-NEW-PORT",
+      "rail_name": "NL-009",
+      "port_distance": 124950.0
+    },
+    {
+      "name": "ECH0221",
+      "port_name": "ECH0221-NEW-PORT",
+      "rail_name": "NL-012",
+      "port_distance": 7350.0
+    },
+    {
+      "name": "ECH0222",
+      "port_name": "ECH0222-NEW-PORT",
+      "rail_name": "NL-012",
+      "port_distance": 14700.0
+    },
+    {
+      "name": "LITH0281",
+      "port_name": "LITH0281-NEW-PORT",
+      "rail_name": "NL-012",
+      "port_distance": 22050.0
+    },
+    {
+      "name": "ECH0238",
+      "port_name": "ECH0238-NEW-PORT",
+      "rail_name": "NL-012",
+      "port_distance": 29400.0
+    },
+    {
+      "name": "ECH0230",
+      "port_name": "ECH0230-NEW-PORT",
+      "rail_name": "NL-012",
+      "port_distance": 36750.0
+    },
+    {
+      "name": "LITH0296",
+      "port_name": "LITH0296-NEW-PORT",
+      "rail_name": "NL-012",
+      "port_distance": 44100.0
+    },
+    {
+      "name": "LITH0297",
+      "port_name": "LITH0297-NEW-PORT",
+      "rail_name": "NL-012",
+      "port_distance": 51450.0
+    },
+    {
+      "name": "ECH0246",
+      "port_name": "ECH0246-NEW-PORT",
+      "rail_name": "NL-012",
+      "port_distance": 58800.0
+    },
+    {
+      "name": "LITH0312",
+      "port_name": "LITH0312-NEW-PORT",
+      "rail_name": "NL-012",
+      "port_distance": 66150.0
+    },
+    {
+      "name": "ECH0266",
+      "port_name": "ECH0266-NEW-PORT",
+      "rail_name": "NL-012",
+      "port_distance": 73500.0
+    },
+    {
+      "name": "ECH0263",
+      "port_name": "ECH0263-NEW-PORT",
+      "rail_name": "NL-012",
+      "port_distance": 80850.0
+    },
+    {
+      "name": "ECH0256",
+      "port_name": "ECH0256-NEW-PORT",
+      "rail_name": "NL-012",
+      "port_distance": 88200.0
+    },
+    {
+      "name": "ECH0255",
+      "port_name": "ECH0255-NEW-PORT",
+      "rail_name": "NL-012",
+      "port_distance": 95550.0
+    },
+    {
+      "name": "ECH0254",
+      "port_name": "ECH0254-NEW-PORT",
+      "rail_name": "NL-012",
+      "port_distance": 102900.0
+    },
+    {
+      "name": "ECH0253",
+      "port_name": "ECH0253-NEW-PORT",
+      "rail_name": "NL-012",
+      "port_distance": 110250.0
+    },
+    {
+      "name": "LITH0327",
+      "port_name": "LITH0327-NEW-PORT",
+      "rail_name": "NL-012",
+      "port_distance": 117600.0
+    },
+    {
+      "name": "ECH0269",
+      "port_name": "ECH0269-NEW-PORT",
+      "rail_name": "NL-012",
+      "port_distance": 124950.0
+    },
+    {
+      "name": "ECH0272",
+      "port_name": "ECH0272-NEW-PORT",
+      "rail_name": "NL-014",
+      "port_distance": 7350.0
+    },
+    {
+      "name": "LITH0343",
+      "port_name": "LITH0343-NEW-PORT",
+      "rail_name": "NL-014",
+      "port_distance": 14700.0
+    },
+    {
+      "name": "PLAN0104",
+      "port_name": "PLAN0104-NEW-PORT",
+      "rail_name": "NL-014",
+      "port_distance": 22050.0
+    },
+    {
+      "name": "PLAN0112",
+      "port_name": "PLAN0112-NEW-PORT",
+      "rail_name": "NL-014",
+      "port_distance": 29400.0
+    },
+    {
+      "name": "PLAN0110",
+      "port_name": "PLAN0110-NEW-PORT",
+      "rail_name": "NL-014",
+      "port_distance": 36750.0
+    },
+    {
+      "name": "PLAN0109",
+      "port_name": "PLAN0109-NEW-PORT",
+      "rail_name": "NL-014",
+      "port_distance": 44100.0
+    },
+    {
+      "name": "PLAN0108",
+      "port_name": "PLAN0108-NEW-PORT",
+      "rail_name": "NL-014",
+      "port_distance": 51450.0
+    },
+    {
+      "name": "PLAN0105",
+      "port_name": "PLAN0105-NEW-PORT",
+      "rail_name": "NL-014",
+      "port_distance": 58800.0
+    },
+    {
+      "name": "ECH0308",
+      "port_name": "ECH0308-NEW-PORT",
+      "rail_name": "NL-014",
+      "port_distance": 66150.0
+    },
+    {
+      "name": "PLAN0115",
+      "port_name": "PLAN0115-NEW-PORT",
+      "rail_name": "NL-014",
+      "port_distance": 73500.0
+    },
+    {
+      "name": "PLAN0121",
+      "port_name": "PLAN0121-NEW-PORT",
+      "rail_name": "NL-014",
+      "port_distance": 80850.0
+    },
+    {
+      "name": "ECH0315",
+      "port_name": "ECH0315-NEW-PORT",
+      "rail_name": "NL-014",
+      "port_distance": 88200.0
+    },
+    {
+      "name": "PLAN0127",
+      "port_name": "PLAN0127-NEW-PORT",
+      "rail_name": "NL-014",
+      "port_distance": 95550.0
+    },
+    {
+      "name": "ECH0330",
+      "port_name": "ECH0330-NEW-PORT",
+      "rail_name": "NL-014",
+      "port_distance": 102900.0
+    },
+    {
+      "name": "ECH0322",
+      "port_name": "ECH0322-NEW-PORT",
+      "rail_name": "NL-014",
+      "port_distance": 110250.0
+    },
+    {
+      "name": "PLAN0133",
+      "port_name": "PLAN0133-NEW-PORT",
+      "rail_name": "NL-014",
+      "port_distance": 117600.0
+    },
+    {
+      "name": "TF0105",
+      "port_name": "TF0105-NEW-PORT",
+      "rail_name": "NL-014",
+      "port_distance": 124950.0
+    },
+    {
+      "name": "TF0110",
+      "port_name": "TF0110-NEW-PORT",
+      "rail_name": "NL-017",
+      "port_distance": 7350.0
+    },
+    {
+      "name": "ECH0345",
+      "port_name": "ECH0345-NEW-PORT",
+      "rail_name": "NL-017",
+      "port_distance": 14700.0
+    },
+    {
+      "name": "TF0115",
+      "port_name": "TF0115-NEW-PORT",
+      "rail_name": "NL-017",
+      "port_distance": 22050.0
+    },
+    {
+      "name": "TF0121",
+      "port_name": "TF0121-NEW-PORT",
+      "rail_name": "NL-017",
+      "port_distance": 29400.0
+    },
+    {
+      "name": "TF0126",
+      "port_name": "TF0126-NEW-PORT",
+      "rail_name": "NL-017",
+      "port_distance": 36750.0
+    },
+    {
+      "name": "TF0130",
+      "port_name": "TF0130-NEW-PORT",
+      "rail_name": "NL-017",
+      "port_distance": 44100.0
+    },
+    {
+      "name": "ECH0394",
+      "port_name": "ECH0394-NEW-PORT",
+      "rail_name": "NL-017",
+      "port_distance": 51450.0
+    },
+    {
+      "name": "TF0141",
+      "port_name": "TF0141-NEW-PORT",
+      "rail_name": "NL-017",
+      "port_distance": 58800.0
+    },
+    {
+      "name": "TF0140",
+      "port_name": "TF0140-NEW-PORT",
+      "rail_name": "NL-017",
+      "port_distance": 66150.0
+    },
+    {
+      "name": "TF0135",
+      "port_name": "TF0135-NEW-PORT",
+      "rail_name": "NL-017",
+      "port_distance": 73500.0
+    },
+    {
+      "name": "TF0147",
+      "port_name": "TF0147-NEW-PORT",
+      "rail_name": "NL-017",
+      "port_distance": 80850.0
+    },
+    {
+      "name": "TF0154",
+      "port_name": "TF0154-NEW-PORT",
+      "rail_name": "NL-017",
+      "port_distance": 88200.0
+    },
+    {
+      "name": "TF0161",
+      "port_name": "TF0161-NEW-PORT",
+      "rail_name": "NL-017",
+      "port_distance": 95550.0
+    },
+    {
+      "name": "ECH0443",
+      "port_name": "ECH0443-NEW-PORT",
+      "rail_name": "NL-017",
+      "port_distance": 102900.0
+    },
+    {
+      "name": "TF0180",
+      "port_name": "TF0180-NEW-PORT",
+      "rail_name": "NL-017",
+      "port_distance": 110250.0
+    },
+    {
+      "name": "TF0186",
+      "port_name": "TF0186-NEW-PORT",
+      "rail_name": "NL-017",
+      "port_distance": 117600.0
+    },
+    {
+      "name": "TF0184",
+      "port_name": "TF0184-NEW-PORT",
+      "rail_name": "NL-017",
+      "port_distance": 124950.0
+    },
+    {
+      "name": "TF0182",
+      "port_name": "TF0182-NEW-PORT",
+      "rail_name": "NL-019",
+      "port_distance": 7350.0
+    },
+    {
+      "name": "TF0194",
+      "port_name": "TF0194-NEW-PORT",
+      "rail_name": "NL-019",
+      "port_distance": 14700.0
+    },
+    {
+      "name": "TF0195",
+      "port_name": "TF0195-NEW-PORT",
+      "rail_name": "NL-019",
+      "port_distance": 22050.0
+    },
+    {
+      "name": "TF0196",
+      "port_name": "TF0196-NEW-PORT",
+      "rail_name": "NL-019",
+      "port_distance": 29400.0
+    },
+    {
+      "name": "TF0197",
+      "port_name": "TF0197-NEW-PORT",
+      "rail_name": "NL-019",
+      "port_distance": 36750.0
+    },
+    {
+      "name": "TF0198",
+      "port_name": "TF0198-NEW-PORT",
+      "rail_name": "NL-019",
+      "port_distance": 44100.0
+    },
+    {
+      "name": "ECH0494",
+      "port_name": "ECH0494-NEW-PORT",
+      "rail_name": "NL-019",
+      "port_distance": 51450.0
+    },
+    {
+      "name": "ECH0495",
+      "port_name": "ECH0495-NEW-PORT",
+      "rail_name": "NL-019",
+      "port_distance": 58800.0
+    },
+    {
+      "name": "ECH0496",
+      "port_name": "ECH0496-NEW-PORT",
+      "rail_name": "NL-019",
+      "port_distance": 66150.0
+    },
+    {
+      "name": "ECH0498",
+      "port_name": "ECH0498-NEW-PORT",
+      "rail_name": "NL-019",
+      "port_distance": 73500.0
+    },
+    {
+      "name": "ECH0499",
+      "port_name": "ECH0499-NEW-PORT",
+      "rail_name": "NL-019",
+      "port_distance": 80850.0
+    },
+    {
+      "name": "ECH0501",
+      "port_name": "ECH0501-NEW-PORT",
+      "rail_name": "NL-019",
+      "port_distance": 88200.0
+    },
+    {
+      "name": "ECH0510",
+      "port_name": "ECH0510-NEW-PORT",
+      "rail_name": "NL-019",
+      "port_distance": 95550.0
+    },
+    {
+      "name": "ECH0506",
+      "port_name": "ECH0506-NEW-PORT",
+      "rail_name": "NL-019",
+      "port_distance": 102900.0
+    },
+    {
+      "name": "ECH0503",
+      "port_name": "ECH0503-NEW-PORT",
+      "rail_name": "NL-019",
+      "port_distance": 110250.0
+    },
+    {
+      "name": "ECH0511",
+      "port_name": "ECH0511-NEW-PORT",
+      "rail_name": "NL-019",
+      "port_distance": 117600.0
+    },
+    {
+      "name": "ECH0512",
+      "port_name": "ECH0512-NEW-PORT",
+      "rail_name": "NL-019",
+      "port_distance": 124950.0
+    },
+    {
+      "name": "ECH0513",
+      "port_name": "ECH0513-NEW-PORT",
+      "rail_name": "NL-022",
+      "port_distance": 7350.0
+    },
+    {
+      "name": "ECH0516",
+      "port_name": "ECH0516-NEW-PORT",
+      "rail_name": "NL-022",
+      "port_distance": 14700.0
+    },
+    {
+      "name": "ECH0519",
+      "port_name": "ECH0519-NEW-PORT",
+      "rail_name": "NL-022",
+      "port_distance": 22050.0
+    },
+    {
+      "name": "ECH0493",
+      "port_name": "ECH0493-NEW-PORT",
+      "rail_name": "NL-022",
+      "port_distance": 29400.0
+    },
+    {
+      "name": "MET0101",
+      "port_name": "MET0101-NEW-PORT",
+      "rail_name": "NL-022",
+      "port_distance": 36750.0
+    },
+    {
+      "name": "MET0102",
+      "port_name": "MET0102-NEW-PORT",
+      "rail_name": "NL-022",
+      "port_distance": 44100.0
+    },
+    {
+      "name": "ECH0528",
+      "port_name": "ECH0528-NEW-PORT",
+      "rail_name": "NL-022",
+      "port_distance": 51450.0
+    },
+    {
+      "name": "ECH0527",
+      "port_name": "ECH0527-NEW-PORT",
+      "rail_name": "NL-022",
+      "port_distance": 58800.0
+    },
+    {
+      "name": "ECH0525",
+      "port_name": "ECH0525-NEW-PORT",
+      "rail_name": "NL-022",
+      "port_distance": 66150.0
+    },
+    {
+      "name": "ECH0524",
+      "port_name": "ECH0524-NEW-PORT",
+      "rail_name": "NL-022",
+      "port_distance": 73500.0
+    },
+    {
+      "name": "ECH0523",
+      "port_name": "ECH0523-NEW-PORT",
+      "rail_name": "NL-022",
+      "port_distance": 80850.0
+    },
+    {
+      "name": "ECH0522",
+      "port_name": "ECH0522-NEW-PORT",
+      "rail_name": "NL-022",
+      "port_distance": 88200.0
+    },
+    {
+      "name": "DIE0101",
+      "port_name": "DIE0101-NEW-PORT",
+      "rail_name": "NL-022",
+      "port_distance": 95550.0
+    },
+    {
+      "name": "MET0117",
+      "port_name": "MET0117-NEW-PORT",
+      "rail_name": "NL-022",
+      "port_distance": 102900.0
+    },
+    {
+      "name": "MET0115",
+      "port_name": "MET0115-NEW-PORT",
+      "rail_name": "NL-022",
+      "port_distance": 110250.0
+    },
+    {
+      "name": "MET0113",
+      "port_name": "MET0113-NEW-PORT",
+      "rail_name": "NL-022",
+      "port_distance": 117600.0
+    },
+    {
+      "name": "MET0112",
+      "port_name": "MET0112-NEW-PORT",
+      "rail_name": "NL-022",
+      "port_distance": 124950.0
+    },
+    {
+      "name": "MET0111",
+      "port_name": "MET0111-NEW-PORT",
+      "rail_name": "NL-024",
+      "port_distance": 14700.0
+    },
+    {
+      "name": "MET0110",
+      "port_name": "MET0110-NEW-PORT",
+      "rail_name": "NL-024",
+      "port_distance": 22050.0
+    },
+    {
+      "name": "MET0109",
+      "port_name": "MET0109-NEW-PORT",
+      "rail_name": "NL-024",
+      "port_distance": 29400.0
+    },
+    {
+      "name": "MET0108",
+      "port_name": "MET0108-NEW-PORT",
+      "rail_name": "NL-024",
+      "port_distance": 36750.0
+    },
+    {
+      "name": "MET0106",
+      "port_name": "MET0106-NEW-PORT",
+      "rail_name": "NL-024",
+      "port_distance": 44100.0
+    },
+    {
+      "name": "MET0105",
+      "port_name": "MET0105-NEW-PORT",
+      "rail_name": "NL-024",
+      "port_distance": 51450.0
+    },
+    {
+      "name": "MET0104",
+      "port_name": "MET0104-NEW-PORT",
+      "rail_name": "NL-024",
+      "port_distance": 58800.0
+    },
+    {
+      "name": "MET0103",
+      "port_name": "MET0103-NEW-PORT",
+      "rail_name": "NL-024",
+      "port_distance": 66150.0
+    },
+    {
+      "name": "ECH0538",
+      "port_name": "ECH0538-NEW-PORT",
+      "rail_name": "NL-024",
+      "port_distance": 73500.0
+    },
+    {
+      "name": "DIE0102",
+      "port_name": "DIE0102-NEW-PORT",
+      "rail_name": "NL-024",
+      "port_distance": 80850.0
+    },
+    {
+      "name": "DIE0104",
+      "port_name": "DIE0104-NEW-PORT",
+      "rail_name": "NL-024",
+      "port_distance": 88200.0
+    },
+    {
+      "name": "DIE0106",
+      "port_name": "DIE0106-NEW-PORT",
+      "rail_name": "NL-024",
+      "port_distance": 95550.0
+    },
+    {
+      "name": "DIE0107",
+      "port_name": "DIE0107-NEW-PORT",
+      "rail_name": "NL-024",
+      "port_distance": 102900.0
+    },
+    {
+      "name": "DIE0109",
+      "port_name": "DIE0109-NEW-PORT",
+      "rail_name": "NL-024",
+      "port_distance": 110250.0
+    },
+    {
+      "name": "DIE0111",
+      "port_name": "DIE0111-NEW-PORT",
+      "rail_name": "NL-024",
+      "port_distance": 117600.0
+    },
+    {
+      "name": "DIE0114",
+      "port_name": "DIE0114-NEW-PORT",
+      "rail_name": "NL-024",
+      "port_distance": 124950.0
+    },
+    {
+      "name": "DIE0115",
+      "port_name": "DIE0115-NEW-PORT",
+      "rail_name": "NL-027",
+      "port_distance": 7350.0
+    },
+    {
+      "name": "ECH0559",
+      "port_name": "ECH0559-NEW-PORT",
+      "rail_name": "NL-027",
+      "port_distance": 14700.0
+    },
+    {
+      "name": "ECH0558",
+      "port_name": "ECH0558-NEW-PORT",
+      "rail_name": "NL-027",
+      "port_distance": 22050.0
+    },
+    {
+      "name": "ECH0548",
+      "port_name": "ECH0548-NEW-PORT",
+      "rail_name": "NL-027",
+      "port_distance": 29400.0
+    },
+    {
+      "name": "DIE0129",
+      "port_name": "DIE0129-NEW-PORT",
+      "rail_name": "NL-027",
+      "port_distance": 36750.0
+    },
+    {
+      "name": "DIE0124",
+      "port_name": "DIE0124-NEW-PORT",
+      "rail_name": "NL-027",
+      "port_distance": 44100.0
+    },
+    {
+      "name": "DIE0119",
+      "port_name": "DIE0119-NEW-PORT",
+      "rail_name": "NL-027",
+      "port_distance": 51450.0
+    },
+    {
+      "name": "ECH0560",
+      "port_name": "ECH0560-NEW-PORT",
+      "rail_name": "NL-027",
+      "port_distance": 58800.0
+    },
+    {
+      "name": "ECH0562",
+      "port_name": "ECH0562-NEW-PORT",
+      "rail_name": "NL-027",
+      "port_distance": 66150.0
+    },
+    {
+      "name": "ECH0564",
+      "port_name": "ECH0564-NEW-PORT",
+      "rail_name": "NL-027",
+      "port_distance": 73500.0
+    },
+    {
+      "name": "ECH0570",
+      "port_name": "ECH0570-NEW-PORT",
+      "rail_name": "NL-027",
+      "port_distance": 80850.0
+    },
+    {
+      "name": "ECH0571",
+      "port_name": "ECH0571-NEW-PORT",
+      "rail_name": "NL-027",
+      "port_distance": 88200.0
+    },
+    {
+      "name": "DIE0134",
+      "port_name": "DIE0134-NEW-PORT",
+      "rail_name": "NL-027",
+      "port_distance": 95550.0
+    },
+    {
+      "name": "DIE0136",
+      "port_name": "DIE0136-NEW-PORT",
+      "rail_name": "NL-027",
+      "port_distance": 102900.0
+    },
+    {
+      "name": "DIE0138",
+      "port_name": "DIE0138-NEW-PORT",
+      "rail_name": "NL-027",
+      "port_distance": 110250.0
+    },
+    {
+      "name": "DIE0140",
+      "port_name": "DIE0140-NEW-PORT",
+      "rail_name": "NL-027",
+      "port_distance": 117600.0
+    },
+    {
+      "name": "DIE0141",
+      "port_name": "DIE0141-NEW-PORT",
+      "rail_name": "NL-029",
+      "port_distance": 14700.0
+    },
+    {
+      "name": "DIE0144",
+      "port_name": "DIE0144-NEW-PORT",
+      "rail_name": "NL-029",
+      "port_distance": 22050.0
+    },
+    {
+      "name": "DIE0147",
+      "port_name": "DIE0147-NEW-PORT",
+      "rail_name": "NL-029",
+      "port_distance": 29400.0
+    },
+    {
+      "name": "ECH0583",
+      "port_name": "ECH0583-NEW-PORT",
+      "rail_name": "NL-029",
+      "port_distance": 36750.0
+    },
+    {
+      "name": "ECH0578",
+      "port_name": "ECH0578-NEW-PORT",
+      "rail_name": "NL-029",
+      "port_distance": 44100.0
+    },
+    {
+      "name": "ECH0577",
+      "port_name": "ECH0577-NEW-PORT",
+      "rail_name": "NL-029",
+      "port_distance": 51450.0
+    },
+    {
+      "name": "ECH0575",
+      "port_name": "ECH0575-NEW-PORT",
+      "rail_name": "NL-029",
+      "port_distance": 58800.0
+    },
+    {
+      "name": "ECH0573",
+      "port_name": "ECH0573-NEW-PORT",
+      "rail_name": "NL-029",
+      "port_distance": 66150.0
+    },
+    {
+      "name": "ECH0572",
+      "port_name": "ECH0572-NEW-PORT",
+      "rail_name": "NL-029",
+      "port_distance": 73500.0
+    },
+    {
+      "name": "DIE0161",
+      "port_name": "DIE0161-NEW-PORT",
+      "rail_name": "NL-029",
+      "port_distance": 80850.0
+    },
+    {
+      "name": "DIE0151",
+      "port_name": "DIE0151-NEW-PORT",
+      "rail_name": "NL-029",
+      "port_distance": 88200.0
+    },
+    {
+      "name": "ECH0589",
+      "port_name": "ECH0589-NEW-PORT",
+      "rail_name": "NL-029",
+      "port_distance": 95550.0
+    },
+    {
+      "name": "ECH0595",
+      "port_name": "ECH0595-NEW-PORT",
+      "rail_name": "NL-029",
+      "port_distance": 102900.0
+    },
+    {
+      "name": "DIE0162",
+      "port_name": "DIE0162-NEW-PORT",
+      "rail_name": "NL-029",
+      "port_distance": 110250.0
+    },
+    {
+      "name": "IMP0112",
+      "port_name": "IMP0112-NEW-PORT",
+      "rail_name": "NL-029",
+      "port_distance": 117600.0
+    },
+    {
+      "name": "IMP0109",
+      "port_name": "IMP0109-NEW-PORT",
+      "rail_name": "NL-029",
+      "port_distance": 124950.0
+    },
+    {
+      "name": "IMP0106",
+      "port_name": "IMP0106-NEW-PORT",
+      "rail_name": "NL-032",
+      "port_distance": 7350.0
+    },
+    {
+      "name": "DIF0133",
+      "port_name": "DIF0133-NEW-PORT",
+      "rail_name": "NL-032",
+      "port_distance": 14700.0
+    },
+    {
+      "name": "DIF0132",
+      "port_name": "DIF0132-NEW-PORT",
+      "rail_name": "NL-032",
+      "port_distance": 22050.0
+    },
+    {
+      "name": "DIF0131",
+      "port_name": "DIF0131-NEW-PORT",
+      "rail_name": "NL-032",
+      "port_distance": 29400.0
+    },
+    {
+      "name": "DIF0128",
+      "port_name": "DIF0128-NEW-PORT",
+      "rail_name": "NL-032",
+      "port_distance": 36750.0
+    },
+    {
+      "name": "DIF0126",
+      "port_name": "DIF0126-NEW-PORT",
+      "rail_name": "NL-032",
+      "port_distance": 44100.0
+    },
+    {
+      "name": "DIF0124",
+      "port_name": "DIF0124-NEW-PORT",
+      "rail_name": "NL-032",
+      "port_distance": 51450.0
+    },
+    {
+      "name": "IMP0116",
+      "port_name": "IMP0116-NEW-PORT",
+      "rail_name": "NL-032",
+      "port_distance": 58800.0
+    },
+    {
+      "name": "IMP0117",
+      "port_name": "IMP0117-NEW-PORT",
+      "rail_name": "NL-032",
+      "port_distance": 66150.0
+    },
+    {
+      "name": "IMP0119",
+      "port_name": "IMP0119-NEW-PORT",
+      "rail_name": "NL-032",
+      "port_distance": 73500.0
+    },
+    {
+      "name": "IMP0121",
+      "port_name": "IMP0121-NEW-PORT",
+      "rail_name": "NL-032",
+      "port_distance": 80850.0
+    },
+    {
+      "name": "IMP0123",
+      "port_name": "IMP0123-NEW-PORT",
+      "rail_name": "NL-032",
+      "port_distance": 88200.0
+    },
+    {
+      "name": "IMP0126",
+      "port_name": "IMP0126-NEW-PORT",
+      "rail_name": "NL-032",
+      "port_distance": 95550.0
+    },
+    {
+      "name": "DIF0135",
+      "port_name": "DIF0135-NEW-PORT",
+      "rail_name": "NL-032",
+      "port_distance": 102900.0
+    },
+    {
+      "name": "DIF0137",
+      "port_name": "DIF0137-NEW-PORT",
+      "rail_name": "NL-032",
+      "port_distance": 110250.0
+    },
+    {
+      "name": "DIF0138",
+      "port_name": "DIF0138-NEW-PORT",
+      "rail_name": "NL-032",
+      "port_distance": 117600.0
+    },
+    {
+      "name": "DIF0139",
+      "port_name": "DIF0139-NEW-PORT",
+      "rail_name": "NL-034",
+      "port_distance": 14700.0
+    },
+    {
+      "name": "DIF0140",
+      "port_name": "DIF0140-NEW-PORT",
+      "rail_name": "NL-034",
+      "port_distance": 22050.0
+    },
+    {
+      "name": "DIF0142",
+      "port_name": "DIF0142-NEW-PORT",
+      "rail_name": "NL-034",
+      "port_distance": 29400.0
+    },
+    {
+      "name": "DIF0147",
+      "port_name": "DIF0147-NEW-PORT",
+      "rail_name": "NL-034",
+      "port_distance": 36750.0
+    },
+    {
+      "name": "DIF0149",
+      "port_name": "DIF0149-NEW-PORT",
+      "rail_name": "NL-034",
+      "port_distance": 44100.0
+    },
+    {
+      "name": "DIF0151",
+      "port_name": "DIF0151-NEW-PORT",
+      "rail_name": "NL-034",
+      "port_distance": 51450.0
+    },
+    {
+      "name": "DIF0154",
+      "port_name": "DIF0154-NEW-PORT",
+      "rail_name": "NL-034",
+      "port_distance": 58800.0
+    },
+    {
+      "name": "IMP0136",
+      "port_name": "IMP0136-NEW-PORT",
+      "rail_name": "NL-034",
+      "port_distance": 66150.0
+    },
+    {
+      "name": "IMP0134",
+      "port_name": "IMP0134-NEW-PORT",
+      "rail_name": "NL-034",
+      "port_distance": 73500.0
+    },
+    {
+      "name": "IMP0132",
+      "port_name": "IMP0132-NEW-PORT",
+      "rail_name": "NL-034",
+      "port_distance": 80850.0
+    },
+    {
+      "name": "IMP0130",
+      "port_name": "IMP0130-NEW-PORT",
+      "rail_name": "NL-034",
+      "port_distance": 88200.0
+    },
+    {
+      "name": "IMP0127",
+      "port_name": "IMP0127-NEW-PORT",
+      "rail_name": "NL-034",
+      "port_distance": 95550.0
+    },
+    {
+      "name": "DIF0161",
+      "port_name": "DIF0161-NEW-PORT",
+      "rail_name": "NL-034",
+      "port_distance": 102900.0
+    },
+    {
+      "name": "DIF0159",
+      "port_name": "DIF0159-NEW-PORT",
+      "rail_name": "NL-034",
+      "port_distance": 110250.0
+    },
+    {
+      "name": "DIF0157",
+      "port_name": "DIF0157-NEW-PORT",
+      "rail_name": "NL-034",
+      "port_distance": 117600.0
+    },
+    {
+      "name": "DIF0155",
+      "port_name": "DIF0155-NEW-PORT",
+      "rail_name": "NL-034",
+      "port_distance": 124950.0
+    }
+  ]
+}

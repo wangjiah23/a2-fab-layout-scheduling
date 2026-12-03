@@ -3,7 +3,9 @@ const areaColors={Dry_Etch:'#358c87',Litho:'#b67555',Wet_Etch:'#5e9eb2',TF:'#758
 const areaLabels={Dry_Etch:'干法刻蚀',Litho:'光刻',Wet_Etch:'湿法刻蚀',TF:'薄膜',Diffusion:'扩散',Dielectric:'介质',Litho_Met:'光刻量测',Implant:'注入',Planar:'平坦化',Def_Met:'缺陷量测',TF_Met:'薄膜量测'};
 const colorFor=area=>Object.hasOwn(areaColors,area)?areaColors[area]:areaColors['其他'];
 function makeMap(host,r,initialName='',replay=null){
-  let mode=replay?'both':'after',bay='',zoom=1,panX=0,panY=0,selected=initialName,selectedPanel=null,tracks=r.plant,pan=null,plot=[],raf=0,disposed=false;
+  const plant=r.plant;
+  const railBounds=plant?.rails.reduce((b,s)=>[Math.min(b[0],s[1],s[3]),Math.min(b[1],s[2],s[4]),Math.max(b[2],s[1],s[3]),Math.max(b[3],s[2],s[4])],[Infinity,Infinity,-Infinity,-Infinity]);
+  let mode=replay?'both':'after',bay='',zoom=1,panX=0,panY=0,selected=initialName,selectedPanel=null,tracks=!!plant,pan=null,plot=[],raf=0,disposed=false;
   const before=r.before||[],after=(replay&&r.policy)||r.after;
   const beforeLabel=r.selection?'输入布局':'参考布局';
   const afterLabel=replay?'PPO 候选':r.selection?'推荐布局':r.before?'优化布局':'导入布局';
@@ -48,7 +50,7 @@ function makeMap(host,r,initialName='',replay=null){
     function update(n){
       step=Math.max(0,Math.min(after.length,n));const row=replay.rows[step-1];
       selected=row?.equipment_name||'';selectedPanel=null;slider.value=String(step);out.textContent=step+' / '+after.length+' 台';
-      action.textContent=row?('第 '+step+' 步　'+(replay.automatic.has(step-1)?'同组自动放置':'策略放置')+'　'+row.equipment_name+' → '+row.bay+' · 槽位 '+row.new_slot):'第 0 步　设备尚未放置，固定轨道和 AMHS 已就位。';
+      action.textContent=row?('第 '+step+' 步　'+(replay.automatic.has(step-1)?'同组自动放置':'策略放置')+'　'+row.equipment_name+' → '+row.bay+' · 槽位 '+row.new_slot):'第 0 步　生产设备尚未放置。';
       prev.disabled=step===0;next.disabled=step===after.length;queue();
     }
     function seek(n){pause();update(n);}
@@ -102,8 +104,8 @@ function makeMap(host,r,initialName='',replay=null){
     const panels=mode==='both'?[before,placed]:[mode==='before'?before:placed];
     const rowsFor=b=>bay?b.filter(e=>e.bay===bay):b;
     const bound=bounds(rowsFor(before.length?[...before,...after]:after));
-    if(r.plant&&!r.local&&!bay){
-      const rail=globalRailBounds;
+    if(railBounds&&!r.local&&!bay){
+      const rail=railBounds;
       bound[0]=Math.min(bound[0],rail[0]);bound[1]=Math.min(bound[1],rail[1]);bound[2]=Math.max(bound[2],rail[2]);bound[3]=Math.max(bound[3],rail[3]);
     }
     const [x0,y0,x1,y1]=bound;const pw=W/panels.length;
@@ -116,7 +118,7 @@ function makeMap(host,r,initialName='',replay=null){
       ctx.save();ctx.beginPath();ctx.rect(left+1,0,pw-2,H);ctx.clip();
       if(r.plant&&tracks){
         ctx.beginPath();ctx.strokeStyle='#aac1b4';ctx.lineWidth=zoom>2?.9:.63;
-        for(const [name,ax,ay,bx,by] of DB.plant.rails){
+        for(const [name,ax,ay,bx,by] of plant.rails){
           if((bay||r.local)&&name!==bay&&!(r.local&&!bay&&['A2','A3'].includes(name)))continue;
           const x=px(ax),y=py(ay),x2=px(bx),y2=py(by);
           if(Math.max(x,x2)<left||Math.min(x,x2)>left+pw||Math.max(y,y2)<0||Math.min(y,y2)>H)continue;
@@ -124,7 +126,7 @@ function makeMap(host,r,initialName='',replay=null){
         }ctx.stroke();
         if(!r.local){
           ctx.fillStyle='#6a786d';
-          for(const e of DB.plant.fixed)if(!bay||e.bay===bay){const x=px(e.x),y=py(e.y);ctx.fillRect(x-1.4,y-1.4,2.8,2.8);}
+          for(const e of plant.fixed)if(!bay||e.bay===bay){const x=px(e.x),y=py(e.y);ctx.fillRect(x-1.4,y-1.4,2.8,2.8);}
         }
       }
       const progressing=!!replay&&all===placed;
@@ -189,4 +191,3 @@ function makeMap(host,r,initialName='',replay=null){
   const obs=new ResizeObserver(queue);obs.observe(canvas);queue();
   return ()=>{disposed=true;clearInterval(timer);obs.disconnect();if(raf)cancelAnimationFrame(raf);};
 }
-const globalRailBounds=DB.plant.rails.reduce((b,s)=>[Math.min(b[0],s[1],s[3]),Math.min(b[1],s[2],s[4]),Math.max(b[2],s[1],s[3]),Math.max(b[3],s[2],s[4])],[Infinity,Infinity,-Infinity,-Infinity]);

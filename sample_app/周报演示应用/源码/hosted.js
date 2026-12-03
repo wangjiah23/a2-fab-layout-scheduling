@@ -18,8 +18,9 @@ function jobDownloads(){
   }
 }
 function onlineView(host){
-  const s=chosen().scene,card=el('div','solve-pane');
-  card.append(el('h2','','起始布局'),el('p','muted',s.initial_layout?'已载入 1,068 台设备的起始机位。':'使用 SMAT2022 全厂原始机位，可导入本厂的其他摆放方案。'));
+  const s=chosen().scene, factory=chosenFactory(), card=el('div','solve-pane');
+  const count=fmt(factory.plant.slots.length);
+  card.append(el('h2','','起始布局'),el('p','muted',s.initial_layout?'已载入 '+count+' 台设备的起始机位。':'使用 '+factory.title+' 的 '+count+' 个原始机位，可导入该厂区的其他摆放方案。'));
   const input=el('input');input.type='file';input.accept='.csv,.json';input.hidden=true;
   const change=btn('导入起始布局',()=>input.click(),'outline');
   function setLayout(rows,label){
@@ -28,14 +29,15 @@ function onlineView(host){
   }
   input.onchange=async()=>{
     const f=input.files[0],seq=++importSerial;if(!f)return;
-    try{const rows=await readInitial(f);if(seq===importSerial)setLayout(rows,f.name);}
+    try{const rows=await readInitial(f,factory);if(seq===importSerial)setLayout(rows,f.name);}
     catch(err){message('导入起始布局失败。'+err.message,true);}
   };
   const layoutTools=el('div','tools');layoutTools.append(change,input);
-  layoutTools.append(btn('下载原厂布局 CSV',()=>download('layout.csv',asCsv(DB.plant.slots,['equipment_name','tool_group','bay','x','y','width','height']),'text/csv;charset=utf-8')));
+  layoutTools.append(btn('下载原厂布局 CSV',()=>download(factory.factory_id+'_layout.csv',asCsv(factory.plant.slots,['equipment_name','tool_group','bay','x','y','width','height']),'text/csv;charset=utf-8')));
   if(s.initial_layout)layoutTools.append(btn('恢复原厂布局',()=>setLayout(null,chosen().label)));
   card.append(layoutTools,el('h2','','生产场景'),el('p','',chosen().label+' · '+s.demands.length+' 种产品 · '+fmt(sceneFacts(s).lots,3)+' lot'));
   card.append(el('p','muted','服务按同一份订单评估输入布局和 PPO 候选，推荐运输成本较低的方案。完成后可回放选中候选的每一步放置。'));
+  if(!factory.has_checkpoint)card.append(el('p','muted','当前厂区需要先训练模型。“在线训练”完成后可选择“用此权重推理”。'));
   const bar=el('div','tools');bar.id='jobActions';
   bar.append(btn('开始推理',()=>submitJob(),'primary'));
   if(trainingOptions)bar.append(btn('训练新模型',()=>showTab('trainonline'),'outline'));
@@ -44,7 +46,7 @@ function onlineView(host){
 function refreshRun(){
   const bar=$('jobActions');if(!bar)return;
   const start=bar.firstElementChild,dynamic=bar.lastElementChild;
-  start.disabled=inferenceBusy();
+  start.disabled=inferenceBusy()||!chosenFactory().has_checkpoint;
   start.textContent=sending?'正在提交…':'开始推理';
   dynamic.replaceChildren();
   if(liveJob){
@@ -65,7 +67,7 @@ async function apiJSON(response){
 }
 const inferenceBusy=()=>sending||!!(liveJob&&!finished(liveJob.status));
 async function submitJob(trainingId=null){
-  if(inferenceBusy())return;
+  if(inferenceBusy()||(!trainingId&&!chosenFactory().has_checkpoint))return;
   const s=chosen().scene; sending=true;refreshRun();message();
   try{
     const body={schema:'fab-job-v1',method:'rl',scenario:s};

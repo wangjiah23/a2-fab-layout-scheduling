@@ -1,0 +1,28 @@
+{
+  "schema": "fab-job-v1",
+  "method": "rl",
+  "scenario": {
+    "factory_id": "SMAT2022-NORTH-CELL",
+    "scope": "full",
+    "horizon_min": 10080.0,
+    "effective_time_fraction": 0.85,
+    "demands": [
+      {
+        "part": "part_1",
+        "route": "r_1",
+        "demand_lots": 21.6663
+      },
+      {
+        "part": "part_5",
+        "route": "r_5",
+        "demand_lots": 21.6663
+      },
+      {
+        "part": "part_10",
+        "route": "r_10",
+        "demand_lots": 21.6663
+      }
+    ],
+    "new_routes": []
+  }
+}

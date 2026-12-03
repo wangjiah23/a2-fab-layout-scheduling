@@ -15,6 +15,7 @@ function sceneFacts(s){
   return {steps:steps.filter(r=>r[1]==='process').length,delays:steps.filter(r=>r[1]==='delay').length,routes:routes.length,lots:s.demands.reduce((a,r)=>a+r.demand_lots,0)};
 }
 function inputView(host,s,local=false){
+  const factory=factoryFor(s.factory_id);
   if(local)callout(host,'A2 / A3 的区域输入','固定区域边界供需及区外流量，选取原全厂基准输入中的 48 个机位、4 个设备组和 59 道区域加工工序。下表为其全厂母场景。');
   const t=el('div','table-tools'),title=el('b','table-title','生产需求与工艺路线'),chooser=el('select');
   chooser.setAttribute('aria-label','查看产品工艺路线');chooser.append(option('','全部产品 · 需求汇总'));
@@ -27,11 +28,11 @@ function inputView(host,s,local=false){
       area.append(simpleTable(['产品','工艺路线','计划需求（lot）','每批片数','加工工序','等待工序'],s.demands.map(d=>{
         const steps=routeSteps(s,d.route);return [d.part,d.route,fmt(d.demand_lots,6),d.pieces_per_lot??25,steps.filter(x=>x[1]==='process').length,steps.filter(x=>x[1]==='delay').length];
       })));
-      area.append(el('p','details-caption','选择一个产品可查看路线顺序、设备族与单批加工时间。固定工厂采用 SMAT2022 LVHM_E 的设备位与运输轨道。'));
+      area.append(el('p','details-caption','选择一个产品可查看路线顺序、设备族与单批加工时间。当前采用 '+factory.title+' 的设备位与运输轨道。'));
     }else{
       area.append(simpleTable(['工序序号','工序类型','原设备族','厂内设备组','分钟 / lot'],routeSteps(s,d.route).map(r=>[
-        r[0],r[1]==='delay'?'等待':'加工',r[2]||'—',r[1]==='delay'?'—':(Object.hasOwn(DB.aliases,r[2])?DB.aliases[r[2]]:r[2]),fmt(r[3],5)])));
-      if(d.pieces_per_lot&&Object.hasOwn(DB.routes,d.route))area.append(el('p','details-caption','内置路线表列出标准 25 片/批的工时。本次求解按 '+d.pieces_per_lot+' 片/批重算 per_piece 和 per_batch 工时。'));
+        r[0],r[1]==='delay'?'等待':'加工',r[2]||'—',r[1]==='delay'?'—':(Object.hasOwn(factory.aliases,r[2])?factory.aliases[r[2]]:r[2]),fmt(r[3],5)])));
+      if(d.pieces_per_lot&&Object.hasOwn(factory.routes,d.route))area.append(el('p','details-caption','内置路线表列出标准 25 片/批的工时。本次求解按 '+d.pieces_per_lot+' 片/批重算 per_piece 和 per_batch 工时。'));
     }
   }chooser.onchange=draw;draw();
 }

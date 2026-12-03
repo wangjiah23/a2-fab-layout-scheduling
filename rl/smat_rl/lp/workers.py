@@ -119,7 +119,11 @@ class SlotPathWorkers:
         arc_fallback = False
         started = time.perf_counter()
         try:
-            direct = solver.shortest_feasible(layout) if not self.slots.original_operations else None
+            direct = (
+                solver.shortest_feasible(layout)
+                if not self.slots.original_operations or self.slots.arc_matrix is None
+                else None
+            )
             if direct is None:
                 result = solver.solve(layout, pricing=price if self.pricing else None)
             else:
@@ -137,9 +141,9 @@ class SlotPathWorkers:
             except RuntimeError as retry_error:
                 self.worker.solver = self.fresh_solver()
                 try:
-                    if not self.slots.original_operations:
+                    if self.slots.arc_matrix is None or not self.slots.original_operations:
                         raise RuntimeError(
-                            "The installed arc matrix is only compatible with the original orders"
+                            "No complete arc matrix is available for this factory and scenario"
                         )
                     arc_fallback = True
                     print(json.dumps({"event": "lp_arc_fallback", "error": str(retry_error)}), flush=True)

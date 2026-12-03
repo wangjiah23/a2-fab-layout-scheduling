@@ -14,7 +14,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import numpy as np
 import torch
 
-from .env import OriginalSlotEnv, configure_slot_compatibility
+from .env import DEFAULT_FACTORY_ID, DEFAULT_INSTANCE, OriginalSlotEnv, configure_slot_compatibility
 from .lp.instance import OriginalSlotLP
 from .lp.paths import PathLP
 from .model import SlotActorCritic
@@ -23,6 +23,7 @@ from .rollout import collect_policy
 from .runtime import json_save
 from .scene import (
     apply_scenario,
+    factory_descriptor,
     initial_permutation,
     layout_rows,
     retain_interchangeable_machines,
@@ -172,7 +173,7 @@ def read_policy(checkpoint, instance_fingerprint):
         with torch.serialization.safe_globals([torch.torch_version.TorchVersion]):
             saved = torch.load(stream, map_location="cpu", weights_only=True)
     if saved["config"]["instance_fingerprint"] != instance_fingerprint:
-        raise RuntimeError("服务配置的权重与已部署 E3 工厂不匹配。")
+        raise ValueError("检查点与所选工厂实例不匹配，请使用在该实例上训练的权重。")
     return saved, digest.hexdigest()
 
 
@@ -185,7 +186,9 @@ def certificate(solution):
     )
 
 
-def solve(directory, checkpoint, device, fallback_checkpoint=None, sample_seed=None):
+def solve(
+    directory, checkpoint, device, fallback_checkpoint=None, sample_seed=None, *, instance=DEFAULT_INSTANCE
+):
     started = time.monotonic()
     request = json.loads((directory / "request.json").read_bytes())
     scene = request["scenario"]
@@ -204,7 +207,8 @@ def solve(directory, checkpoint, device, fallback_checkpoint=None, sample_seed=N
     torch.set_float32_matmul_precision("highest")
     torch.backends.cudnn.allow_tf32 = False
     torch.backends.cuda.matmul.allow_tf32 = False
-    lp = OriginalSlotLP()
+    lp = OriginalSlotLP(instance)
+    factory = factory_descriptor(lp) if lp.factory_id != DEFAULT_FACTORY_ID else None
     configure_slot_compatibility(lp, "footprint")
     initial = initial_permutation(scene.get("initial_layout"), lp.meta["equipment"])
     original = apply_scenario(lp, scene)
@@ -325,7 +329,9 @@ def solve(directory, checkpoint, device, fallback_checkpoint=None, sample_seed=N
     )
     if request.get("training_job_id"):
         package["training_job_id"] = request["training_job_id"]
-    if scene.get("initial_layout"):
+    if factory is not None:
+        package["factory"] = factory
+    if factory is not None or scene.get("initial_layout"):
         package["reference_layout"] = layout_rows(lp.meta["equipment"], initial, initial)
     if keep or not np.array_equal(proposed, selected):
         package["policy_layout"] = layout_rows(lp.meta["equipment"], proposed, initial)
@@ -341,10 +347,16 @@ def main():
     parser.add_argument("--fallback-checkpoint", type=Path)
     parser.add_argument("--sample-seed", type=int)
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
+    parser.add_argument("--instance", type=Path, default=DEFAULT_INSTANCE)
     args = parser.parse_args()
     try:
         solve(
-            args.job, args.checkpoint, torch.device(args.device), args.fallback_checkpoint, args.sample_seed
+            args.job,
+            args.checkpoint,
+            torch.device(args.device),
+            args.fallback_checkpoint,
+            args.sample_seed,
+            instance=args.instance,
         )
     except ValueError as exc:
         json_save(args.job / "error.json", {"detail": str(exc)})

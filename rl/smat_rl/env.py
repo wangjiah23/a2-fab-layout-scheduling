@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 
 DEFAULT_INSTANCE = Path(__file__).resolve().parents[1] / "data" / "original_slot_instance"
+DEFAULT_FACTORY_ID = "SMAT2022-LVHM_E"
 
 
 def load_instance(instance=DEFAULT_INSTANCE):

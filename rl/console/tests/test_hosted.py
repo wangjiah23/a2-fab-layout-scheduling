@@ -66,6 +66,9 @@ if '--fallback-checkpoint' in sys.argv:
     result['second'] = sys.argv[sys.argv.index('--fallback-checkpoint') + 1]
 if '--sample-seed' in sys.argv:
     result['sample_seed'] = int(sys.argv[sys.argv.index('--sample-seed') + 1])
+if '--instance' in sys.argv:
+    result['instance'] = sys.argv[sys.argv.index('--instance') + 1]
+    result['weights'] = Path(sys.argv[sys.argv.index('--checkpoint') + 1]).read_text()
 if 'training_job_id' in request:
     result['training_job_id'] = request['training_job_id']
     result['weights'] = Path(sys.argv[sys.argv.index('--checkpoint') + 1]).read_text()
@@ -90,19 +93,26 @@ args, _ = parser.parse_known_args()
 request = json.loads(args.scene_request.read_bytes())
 route = request['scenario']['demands'][0]['route']
 args.run.mkdir(exist_ok=True)
+if '--instance' in sys.argv:
+    (args.run / 'instance.txt').write_text(sys.argv[sys.argv.index('--instance') + 1])
+def save_status(value):
+    pending = args.run / 'status.tmp'
+    pending.write_text(json.dumps(value))
+    pending.replace(args.run / 'status.json')
+
 (args.run / 'trainer.pid').write_text(str(os.getpid()))
 with (args.run / 'attempts.txt').open('a') as attempts:
     print(route, args.resume, file=attempts)
-(args.run / 'status.json').write_text(json.dumps({'status': 'running', 'cycle': 1, 'reference_cost': 10}))
+save_status({'status': 'running', 'cycle': 1, 'reference_cost': 10})
 (args.run / 'metrics.csv').write_text('cycle,episodes,mean_return,mean_cost\\n1,2,0.25,7.5\\n')
 (args.run / 'last_rank0.pt').write_text(route)
 while route == 'slow' and not Path('release-training').exists():
     time.sleep(0.01)
 if route == 'invalid':
-    (args.run / 'status.json').write_text(json.dumps({'status': 'failed', 'detail': '设备组不存在'}))
+    save_status({'status': 'failed', 'detail': '设备组不存在'})
     sys.exit(1)
 (args.run / 'final.pt').write_text(route)
-(args.run / 'status.json').write_text(json.dumps({'status': 'completed', 'episodes': 2, 'reference_cost': 10}))
+save_status({'status': 'completed', 'episodes': 2, 'reference_cost': 10})
 """,
             encoding="utf-8",
         )
@@ -213,6 +223,57 @@ if route == 'invalid':
                         client.get(job + "/result.json").json(),
                         {"route": "inference_route", "training_job_id": key, "weights": route},
                     )
+
+    def test_registered_factory_uses_its_own_slot_count_and_weights(self):
+        packs = self.root / "factories"
+        pack = packs / "second"
+        instance = pack / "instance"
+        instance.mkdir(parents=True)
+        scene = dict(factory_id="FAB-SECOND", demands=[dict(part="p", route="r", demand_lots=1)])
+        slots = [dict(equipment_name=name, x=x, y=5, width=2, height=3) for name, x in [("m1", 1), ("m2", 4)]]
+        plant = dict(slots=slots, fixed=[], rails=[])
+        equipment = [
+            dict(name=s["equipment_name"], position_x=s["x"], position_y=s["y"], width=2, height=3)
+            for s in slots
+        ]
+        (pack / "factory.json").write_text(
+            json.dumps(dict(factory_id="FAB-SECOND", title="Second factory", scene=scene, routes={}))
+        )
+        (instance / "instance.json").write_text(
+            json.dumps(dict(factory_id="FAB-SECOND", equipment=equipment))
+        )
+        (instance / "plant.json").write_text(json.dumps(plant))
+        (instance / "arrays.npz").touch()
+        (instance / "operations.npz").touch()
+        (pack / "policy.pt").write_text("second weights")
+        app = build_app(self.state, Path(sys.executable), self.root / "old weights.pt", factories=packs)
+        body = dict(schema="fab-job-v1", method="rl", scenario={**scene, "initial_layout": slots})
+        with TestClient(app) as client:
+            self.assertEqual(client.get("/api/factories").json()["factories"][0]["plant"], plant)
+            bad = {**body, "scenario": {**scene, "initial_layout": slots[:1]}}
+            self.assertEqual(client.post("/api/jobs", json=bad).status_code, 422)
+            self.assertEqual(
+                client.post(
+                    "/api/jobs", json={**body, "scenario": {**scene, "factory_id": "MISSING"}}
+                ).status_code,
+                422,
+            )
+            response = client.post("/api/jobs", json=body)
+            self.assertEqual(response.status_code, 202, response.text)
+            job = "/api/jobs/" + response.json()["id"]
+            self.wait(lambda: client.get(job).json()["status"], "completed")
+            self.assertEqual(
+                client.get(job + "/result.json").json(),
+                {"route": "r", "instance": str(instance), "weights": "second weights"},
+            )
+            response = client.post("/api/training", json={**body, "cycles": 1})
+            self.assertEqual(response.status_code, 202, response.text)
+            key = response.json()["id"]
+            self.wait(lambda: client.get("/api/training/" + key).json()["status"], "completed")
+            used = self.state / "training" / key / "output" / "instance.txt"
+            self.assertEqual(used.read_text(), str(instance))
+            original = {**body, "scenario": {"demands": scene["demands"]}, "training_job_id": key}
+            self.assertEqual(client.post("/api/jobs", json=original).status_code, 422)
 
     def test_stop_training_releases_process_and_unblocks_inference(self):
         with TestClient(self.app) as client:

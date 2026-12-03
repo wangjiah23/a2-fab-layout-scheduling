@@ -1,0 +1,21 @@
+{
+  "factory_id": "SMAT2022-NORTH-CELL",
+  "equipment": 233,
+  "tool_groups": 64,
+  "bays": 7,
+  "rails": 53,
+  "all_directed_port_pairs": 54289,
+  "reference_cost": 1245683023.850756,
+  "primal_infeasibility": 0.0,
+  "global_relative_gap_bound": 4.747587616628719e-13,
+  "max_utilization": 0.7000012993812561,
+  "product_demands_lots": {
+    "part_1": 21.6663,
+    "part_5": 21.6663,
+    "part_10": 21.6663
+  },
+  "manufacturing_operations": 198,
+  "machine_positions_unchanged_from_source": 0,
+  "selected_source_machine_count": 233,
+  "maximum_track_length": 132300.0
+}

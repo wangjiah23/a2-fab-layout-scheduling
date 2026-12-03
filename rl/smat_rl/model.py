@@ -74,8 +74,10 @@ class SlotActorCritic(nn.Module):
         self.shape = tuple(env.meta["image_shape"])
         self.R = int(np.prod(self.shape))
         sequence_groups = data["group_ids"][env.machine_order].astype(np.int64)
+        inventory = data["inventory"].astype(np.float32, copy=False)
+        counts = data["counts"].astype(np.float32, copy=False)
         remaining = np.empty((env.M + 1, env.K), np.float32)
-        remaining[0] = data["counts"]
+        remaining[0] = counts
         group_placed = np.zeros((env.M + 1, env.G), np.float32)
         for t, k in enumerate(env.sequence):
             remaining[t + 1] = remaining[t]
@@ -86,8 +88,8 @@ class SlotActorCritic(nn.Module):
         out = group_flow / (group_flow.sum(1, keepdims=True) + 1e-8)
         inc = group_flow.T / (group_flow.T.sum(1, keepdims=True) + 1e-8)
         incident_flow = np.maximum(group_flow.sum(1) + group_flow.sum(0), 1.0)
-        log_out = group_flow / incident_flow[:, None] / data["inventory"][None]
-        log_in = group_flow.T / incident_flow[:, None] / data["inventory"][None]
+        log_out = group_flow / incident_flow[:, None] / inventory[None]
+        log_in = group_flow.T / incident_flow[:, None] / inventory[None]
         geometry = np.zeros((3, self.R), np.float32)
         geometry[0, data["raster_index"]] = 1
         geometry[1:, data["raster_index"]] = data["slot_features"][:, :2].T
@@ -95,11 +97,11 @@ class SlotActorCritic(nn.Module):
             ("sequence", env.sequence),
             ("sequence_groups", sequence_groups),
             ("raster_index", data["raster_index"]),
-            ("remaining_table", remaining / data["counts"][None]),
-            ("group_fraction_table", group_placed / data["inventory"][None]),
-            ("static_graph", data["static_graph"]),
+            ("remaining_table", remaining / counts[None]),
+            ("group_fraction_table", group_placed / inventory[None]),
+            ("static_graph", data["static_graph"].astype(np.float32, copy=False)),
             ("geometry", geometry),
-            ("slot_features", data["slot_features"]),
+            ("slot_features", data["slot_features"].astype(np.float32, copy=False)),
             ("outgoing", out),
             ("incoming", inc),
             ("log_out", log_out),

@@ -19,7 +19,7 @@ GPU 定价使用 CuPy 的 NVRTC 内核，运行环境需要可用的 NVIDIA 驱�
 
 在同一工作台导入场景后，打开“在线训练”，选择轮数并点击“开始训练”。工作台保存当次输入，展示训练轮次与采样曲线。训练完成后点“用此权重推理”，服务使用该任务生成的权重和当前选中的生产场景评估布局。需要复评相同订单时，从训练任务恢复原场景后再点推理。工作台显示权重来源、训练轮次及完整放置动作。
 
-模型仍在 SMAT2022 LVHM_E 的既有机位上训练。每个场景重新生成路线、工艺图和机时约束，并用该场景的输入布局 LP 成本作为奖励分母。输入可以更换需求、产品配比、已知设备组上的工序路线，以及 E3 兼容的起始摆放。训练要求输入布局有正的运输成本。[场景与训练接口](../data/README.md)
+训练使用所选工厂的物理机位。每个场景重新生成路线、工艺图和机时约束，并用该场景的输入布局 LP 成本作为奖励分母。输入可以更换需求、产品配比、已知设备组上的工序路线，以及 E3 兼容的起始摆放。训练要求输入布局有正的运输成本。[场景与训练接口](../data/README.md)
 
 ### 服务端启动
 
@@ -42,9 +42,13 @@ uv run --locked --python 3.11 python app.py \
 
 用已分配且可签发证书的域名设置 `A2_WORKBENCH_HOST`。如果由学校网关提供 HTTPS，则网关将同一个站点下的首页和 API 转发到工作台的已授权内网入口。网页请求使用同源路径，浏览器和下载客户端均只需站点网址。
 
+### 登记另一座工厂
+
+通过服务端参数 `--factories /path/to/factories` 加载额外工厂。每个子目录内的 `factory.json` 含 `factory_id`、`title`、默认 `scene`、内置 `routes` 与可选 `aliases`。`instance/` 内的 `instance.json`、`arrays.npz`、`operations.npz` 和 `plant.json` 分别给出工厂元数据、物理与模型数组、工序、地图。新增厂区的几何、机位和端口距离由该厂的实例定义。权重保存在工厂目录根部的 `policy.pt`。训练完成后也可直接使用本次训练的权重。厂区检查点通过物理实例指纹校验。
+
 服务一次执行一个计算任务，排队上限八个。服务自动选择低负载、空闲显存充足的 GPU。训练和推理各有独立进程，退出后释放资源。浏览器关闭后任务继续，带任务编号的网址可以恢复当前场景和进度。训练服务重启时使用已落盘的检查点自动恢复。用户停止训练后可以查看已有曲线和另起训练。线上默认每轮采样 16 份完整布局，可通过服务端 `--training-rollouts` 调整。旧版 SSH / Gradio 管理工具位于 [rl/gradio 分支](https://github.com/wangjiah23/a2-fab-layout-scheduling/tree/rl/gradio)。
 
-从仓库根目录下载或取得结果 ZIP 后，可在 `rl/` 目录运行 `uv run --locked python scripts/verify_workbench.py /path/to/result.zip`。验证器按原厂端口距离复算运输成本，核对 1,068 步轨迹、可行机位、设备清单以及产品批量。
+从仓库根目录下载或取得结果 ZIP 后，可在 `rl/` 目录运行 `uv run --locked python scripts/verify_workbench.py /path/to/result.zip`。验证器按工厂端口距离复算运输成本，核对完整轨迹、可行机位、设备清单以及产品批量。检查北区试验厂时追加 `--factory data/factories/north-cell/instance`。[北区试验厂的数据与拓扑](data/factories/north-cell/数据与拓扑.md)
 
 ## 从空布局运行一轮
 

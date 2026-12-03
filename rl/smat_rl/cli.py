@@ -129,7 +129,6 @@ def parse_args():
         parser.error("--gpu-memory-fraction requires CUDA and a value in [0, 1)")
     if args.lp_backend == "path-cuda" and args.device != "cuda":
         parser.error("path-cuda requires a CUDA policy device")
-    args.lp_seed = str(
-        (args.lp_seed or Path(args.instance).parent / "full_slots" / "seed_flow.npz").resolve()
-    )
+    if args.lp_seed is not None:
+        args.lp_seed = str(args.lp_seed.resolve())
     return args

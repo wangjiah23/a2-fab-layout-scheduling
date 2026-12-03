@@ -82,14 +82,16 @@ def prepare_advantages(rewards, old_values, active, targets, args, world):
     for part in (raw[:, :width], raw[:, width : 2 * width], raw[:, 2 * width :]):
         values.extend([float(part.abs().sum()), part.numel()])
     totals = collective_sum(values, rewards.device, world)
-    early, middle, late = (totals[i] / totals[i + 1] for i in (0, 2, 4))
+    early, middle, late = (totals[i] / totals[i + 1] if totals[i + 1] else None for i in (0, 2, 4))
     diagnostics = dict(
         raw_advantage_mean=mean,
         raw_advantage_std=std,
         early_advantage_abs=early,
         middle_advantage_abs=middle,
         late_advantage_abs=late,
-        early_over_late_advantage=early / max(late, 1e-12),
+        early_over_late_advantage=early / max(late, 1e-12)
+        if early is not None and late is not None
+        else None,
         nonforced_decisions=int(count),
         initial_terminal_signal_multiplier=args.gae_lambda ** (targets.decisions - 1),
     )
