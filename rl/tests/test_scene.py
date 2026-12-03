@@ -13,10 +13,14 @@ from zipfile import ZipFile
 import numpy as np
 import torch
 
+from smat_rl.env import configure_slot_compatibility
 from smat_rl.infer_scene import solve
 from smat_rl.lp.instance import OriginalSlotLP
 from smat_rl.lp.paths import PathLP
+from smat_rl.lp.workers import SlotPathWorkers
+from smat_rl.runtime import trim_csv_after_cycle
 from smat_rl.scene import apply_scenario, initial_permutation, retain_interchangeable_machines
+from smat_rl.train import configure_training_scene
 
 
 class SceneTests(unittest.TestCase):
@@ -104,6 +108,54 @@ class SceneTests(unittest.TestCase):
         self.assertEqual(result["paths"][0][2], 1e-10)
         self.assertLessEqual(result["global_relative_gap_bound"], 1e-7)
         self.assertAlmostEqual(result["loads"].sum(), 4e-10, delta=1e-20)
+
+    def test_training_uses_scenario_reference_and_rejects_cross_scenario_resume(self):
+        self.two_group_order(2)
+        self.scene["initial_layout"] = self.team_layout_rows()
+        configure_slot_compatibility(self.lp, "footprint")
+        prototype = copy(self.lp)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "request.json"
+            path.write_text(json.dumps({"scenario": self.scene}), encoding="utf-8")
+            metadata = configure_training_scene(self.lp, path, None, 0, 1, None)
+            expected = PathLP(self.lp).shortest_feasible(self.lp.reference_layout)
+            self.assertAlmostEqual(self.lp.reference_cost, expected["cost"])
+            raw = np.arange(len(self.lp.data["classes"]), dtype=np.int32)
+            workers = SlotPathWorkers(self.lp, self.lp.seed_flow, workers=1)
+            try:
+                result = workers.submit(raw).result()
+            finally:
+                workers.shutdown()
+            self.assertEqual(result["improvement"], 1 - result["cost"] / expected["cost"])
+            self.assertGreater(result["changed_slots"], 0)
+            saved = {**metadata, "reference_cost": self.lp.reference_cost}
+            resumed = copy(prototype)
+            self.assertEqual(configure_training_scene(resumed, None, saved, 0, 1, None), metadata)
+            self.assertEqual(resumed.reference_cost, self.lp.reference_cost)
+            self.scene["demands"][0]["demand_lots"] = 4
+            path.write_text(json.dumps({"scenario": self.scene}), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "检查点不匹配"):
+                configure_training_scene(copy(prototype), path, saved, 0, 1, None)
+            changed = copy(prototype)
+            second = configure_training_scene(changed, path, None, 0, 1, None)
+            self.assertNotEqual(second["scenario_fingerprint"], metadata["scenario_fingerprint"])
+            self.assertAlmostEqual(changed.reference_cost, 2 * expected["cost"])
+
+    def test_training_rejects_a_route_with_zero_reference_cost(self):
+        self.two_group_order(2)
+        self.scene["new_routes"].pop()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "scene.json"
+            path.write_text(json.dumps(self.scene), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "运输成本为零"):
+                configure_training_scene(self.lp, path, None, 0, 1, None)
+
+    def test_resume_discards_an_uncommitted_cycle_from_the_curve(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "metrics.csv"
+            path.write_text("cycle,mean_cost\n1,8\n2,13\n3,", encoding="utf-8")
+            self.assertEqual(trim_csv_after_cycle(path, 1), ["cycle", "mean_cost"])
+            self.assertEqual(path.read_text(encoding="utf-8"), "cycle,mean_cost\n1,8\n")
 
     @staticmethod
     def team_layout_rows():

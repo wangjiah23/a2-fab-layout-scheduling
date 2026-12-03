@@ -77,10 +77,13 @@ class PricingBatch:
 class SlotPathWorkers:
     def __init__(self, slots, seed, workers, cuda_device=None):
         _cpu_kernel()
+        if not slots.original_operations:
+            seed = None
         self.prototype = PathLP(slots, seed_flow=seed, columns_per_product=3, retain_columns=512)
         self.slots = slots
         self.groups = slots.data["group_ids"]
         self.reference = slots.reference_cost
+        self.reference_groups = self.groups[slots.reference_layout]
         self.worker = local()
         self.pricing = None if cuda_device is None else PricingBatch(self.prototype, cuda_device, workers)
         self.pool = ThreadPoolExecutor(max_workers=workers)
@@ -116,7 +119,12 @@ class SlotPathWorkers:
         arc_fallback = False
         started = time.perf_counter()
         try:
-            result = solver.solve(layout, pricing=price if self.pricing else None)
+            direct = solver.shortest_feasible(layout) if not self.slots.original_operations else None
+            if direct is None:
+                result = solver.solve(layout, pricing=price if self.pricing else None)
+            else:
+                result = {k: v for k, v in direct.items() if k not in ("paths", "loads")}
+                result["status"] = "optimal_independent_paths"
         except RuntimeError as exc:
             first_error = str(exc)
             print(json.dumps({"event": "lp_cold_retry", "error": first_error}), flush=True)
@@ -128,9 +136,13 @@ class SlotPathWorkers:
                 result = solver.solve(layout)
             except RuntimeError as retry_error:
                 self.worker.solver = self.fresh_solver()
-                arc_fallback = True
-                print(json.dumps({"event": "lp_arc_fallback", "error": str(retry_error)}), flush=True)
                 try:
+                    if not self.slots.original_operations:
+                        raise RuntimeError(
+                            "The installed arc matrix is only compatible with the original orders"
+                        )
+                    arc_fallback = True
+                    print(json.dumps({"event": "lp_arc_fallback", "error": str(retry_error)}), flush=True)
                     result = self.slots.solve_arcs(layout)
                 except RuntimeError as arc_error:
                     return {
@@ -144,9 +156,9 @@ class SlotPathWorkers:
             solver.columns_per_product = self.prototype.columns_per_product
         return {
             **result,
-            "improvement": 1 - result["cost"] / self.reference,
+            "improvement": 1 - result["cost"] / self.reference if self.reference > 0 else 0.0,
             "device_at_slot": layout.tolist(),
-            "changed_slots": int(np.count_nonzero(self.groups[layout] != self.groups)),
+            "changed_slots": int(np.count_nonzero(self.groups[layout] != self.reference_groups)),
             "pricing_backend": "arc-cpu" if arc_fallback else ("cuda" if gpu_calls else "cpu"),
             "gpu_pricing_calls": gpu_calls,
             "cpu_pricing_fallback_calls": cpu_calls,

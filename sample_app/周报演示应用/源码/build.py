@@ -121,7 +121,7 @@ def render_html(data):
           'DATA':data,'TRAINING':training,
           'MODEL':(SRC/'io.js').read_text(encoding='utf-8'),
           'MAP':(SRC/'map.js').read_text(encoding='utf-8'),
-          'UI':'\n'.join((SRC/f).read_text(encoding='utf-8') for f in ['views.js','hosted.js','app.js'])}
+          'UI':'\n'.join((SRC/f).read_text(encoding='utf-8') for f in ['views.js','hosted.js','training.js','app.js'])}
     for k,v in vals.items():html=html.replace('<!-- '+k+' -->',v)
     newline='\r\n' if out.is_file() and b'\r\n' in out.read_bytes()[:100] else '\n'
     out.write_bytes(html.replace('\n',newline).encode('utf-8'))

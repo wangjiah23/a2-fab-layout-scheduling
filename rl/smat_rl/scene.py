@@ -1,12 +1,50 @@
 """Prepare a workbench scenario on the installed SMAT2022 plant."""
 
+import hashlib
+import json
 from collections import defaultdict
+from pathlib import Path
 
 import numpy as np
 
 
 def group_index(meta):
     return {name.casefold(): i for i, name in enumerate(meta["groups"])}
+
+
+def load_scenario_file(path):
+    try:
+        data = json.loads(Path(path).read_bytes())
+        scene = data.get("scenario", data)
+        if not isinstance(scene, dict) or not isinstance(scene.get("demands"), list):
+            raise ValueError()
+    except (AttributeError, OSError, ValueError) as exc:
+        raise ValueError("训练场景必须是合法的 fab-job-v1 JSON 或包含 demands 的场景 JSON。") from exc
+    return {
+        "factory_id": "SMAT2022-LVHM_E",
+        "scope": "full",
+        "horizon_min": 10080,
+        "effective_time_fraction": 0.85,
+        "new_routes": [],
+        **scene,
+    }
+
+
+def scenario_fingerprint(lp, layout):
+    """Identify the LP instance and exact reference used to normalize the reward."""
+    digest = hashlib.sha256(bytes.fromhex(lp.fingerprint))
+    for array, dtype in (
+        (lp.operations["group_ids"], "<i2"),
+        (lp.operations["tau"], "<f8"),
+        (lp.operations["demands"], "<f8"),
+        (lp.operations["product_offsets"], "<i4"),
+        ((lp.meta["horizon_min"], lp.meta["eta"]), "<f8"),
+        (layout, "<i4"),
+    ):
+        value = np.asarray(array, dtype=dtype).tobytes()
+        digest.update(len(value).to_bytes(8, "little"))
+        digest.update(value)
+    return digest.hexdigest()
 
 
 def initial_permutation(rows, equipment):
@@ -67,6 +105,23 @@ def retain_interchangeable_machines(initial, proposal, groups):
 def apply_scenario(lp, scene):
     """Rebuild routes, LP capacities, directed flow weights and GCN features in memory."""
     meta, data = lp.meta, lp.data
+    fields = {
+        "factory_id",
+        "scope",
+        "horizon_min",
+        "effective_time_fraction",
+        "demands",
+        "new_routes",
+        "initial_layout",
+    }
+    unknown = scene.keys() - fields
+    if unknown:
+        raise ValueError(f"场景不支持字段 {'、'.join(sorted(unknown))}。物理机位和轨道沿用原厂实例。")
+    if (
+        scene.get("factory_id", "SMAT2022-LVHM_E") != "SMAT2022-LVHM_E"
+        or scene.get("scope", "full") != "full"
+    ):
+        raise ValueError("该场景仅支持 SMAT2022 LVHM_E 全厂。")
     groups = group_index(meta)
     original = lp.operations
     scale_mask = original.get("piece_scaled")
@@ -96,6 +151,8 @@ def apply_scenario(lp, scene):
         catalog[route] = np.asarray(ids, np.int16), np.asarray(tau, np.float64), None
 
     time_capacity = scene["horizon_min"] * scene["effective_time_fraction"]
+    if not np.isfinite(time_capacity) or time_capacity <= 0:
+        raise ValueError("计划期和有效产能系数必须给出正的有限加工容量。")
     group_load = np.zeros(len(groups))
     group_parts = np.zeros(len(groups))
     flow = np.zeros_like(data["flow_weights"])
@@ -105,6 +162,8 @@ def apply_scenario(lp, scene):
         part, route, lots = product["part"], product["route"], product["demand_lots"]
         if part in parts or route not in catalog:
             raise ValueError(f"产品 {part} 重复或尚未定义路线 {route}。")
+        if not np.isfinite(lots) or lots < 0:
+            raise ValueError(f"产品 {part} 的需求必须为非负有限数。")
         parts.add(part)
         if not lots:
             continue
@@ -149,6 +208,7 @@ def apply_scenario(lp, scene):
     lp.operations = operations
     lp.data = {**data, "flow_weights": flow, "static_graph": static}
     lp.meta = {**meta, "horizon_min": scene["horizon_min"], "eta": scene["effective_time_fraction"]}
+    lp.original_operations = False
     return False
 
 

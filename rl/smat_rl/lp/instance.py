@@ -23,6 +23,8 @@ class OriginalSlotLP:
     def __init__(self, instance=DEFAULT_INSTANCE):
         self.instance = Path(instance)
         self.meta, self.data = load_instance(self.instance)
+        self.original_operations = True
+        self.reference_layout = np.arange(len(self.data["classes"]), dtype=np.int32)
         base = self.instance.parent / "full_slots"
         self.seed_flow = base / "seed_flow.npz"
         self.arc_matrix = sparse.load_npz(base / "flow_matrix.npz").tocsc()
@@ -119,6 +121,8 @@ class OriginalSlotLP:
 
     def solve_arcs(self, layout):
         """Solve the complete arc formulation after both path-master retries fail."""
+        if not self.original_operations:
+            raise RuntimeError("The original complete arc matrix does not represent this scenario")
         inverse = np.argsort(layout)
         vectors = self.vectors
         src, dst = vectors["source"], vectors["target"]

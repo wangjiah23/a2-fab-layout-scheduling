@@ -273,7 +273,7 @@ function readCandidates(rows){
   return rows;
 }
 async function readResultFile(file){
-  const ext=checkFile(file);let layout,metrics={},scene=null,method=null,source=file.name,trace=null,policy=null,reference=null,selection=null,device='',certificates=null,candidates=[];
+  const ext=checkFile(file);let layout,metrics={},scene=null,method=null,source=file.name,trace=null,policy=null,reference=null,selection=null,device='',certificates=null,candidates=[],trainingJobId=null;
   if(ext==='json'){
     const data=JSON.parse((await file.text()).replace(/^\uFEFF/,''));
     if(data.schema && data.schema!=='fab-result-v1')throw Error('请选择 fab-result-v1 结果包或布局 CSV。');
@@ -282,6 +282,7 @@ async function readResultFile(file){
     if(data.reference_layout)reference=normalizeLayout(data.reference_layout);
     selection=data.selection;
     candidates=readCandidates(data.candidates);
+    if(typeof data.training_job_id==='string'&&/^[0-9a-f]{40}$/.test(data.training_job_id))trainingJobId=data.training_job_id;
     device=str(data.policy_device);
     if(data.certificates){
       certificates={};
@@ -328,7 +329,7 @@ async function readResultFile(file){
       const picked=candidates.find(c=>c.selected_for_replay);
       if(picked.cycle!==trace.cycle||metrics.policy_cost===undefined||Math.abs(picked.cost-metrics.policy_cost)>Math.max(0.01,1e-9*Math.abs(picked.cost)))throw Error('选中候选的轮次或成本与回放记录不一致。');
       if(['checkpoint_sha256','mode','seed'].some(k=>Object.hasOwn(trace,k)&&trace[k]!==picked[k]))throw Error('回放的检查点、动作模式或种子与选中候选不一致。');
-      source='PPO · '+candidateName(picked);
+      source=(trainingJobId?'本次训练权重 · ':'PPO · ')+candidateName(picked);
     }
     replay={rows:trace.slots.map(slot=>bySlot.get(slot)),automatic:new Set(automatic),
       cycle:Number.isInteger(trace.cycle)?trace.cycle:null,checkpoint:typeof trace.checkpoint==='string'?trace.checkpoint:''};
@@ -348,5 +349,5 @@ async function readResultFile(file){
     }
   }
   const title=selection==='initial'?'推荐保留输入布局':selection==='policy'?'推荐采用 PPO 布局':replay?'PPO 推理布局':'导入的设备布局';
-  return {kind:'external',title,source,replay,after,before,policy,selection,device,certificates,candidates,plant:!!scene,scene,method,metrics};
+  return {kind:'external',title,source,replay,after,before,policy,selection,device,certificates,candidates,trainingJobId,plant:!!scene,scene,method,metrics};
 }

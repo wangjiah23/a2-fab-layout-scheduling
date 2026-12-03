@@ -30,6 +30,7 @@ def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", required=True)
     parser.add_argument("--instance", default=str(DEFAULT_INSTANCE))
+    parser.add_argument("--scenario", "--scene-request", help="Production scenario or fab-job-v1 JSON")
     parser.add_argument(
         "--slot-compatibility",
         choices=["process-phase", "footprint"],

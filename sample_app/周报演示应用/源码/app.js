@@ -112,7 +112,10 @@ function metrics(){
 }
 function resultTabs(){
   const tabs=layoutTabs();
-  if(onlineAvailable())tabs.unshift(['online','在线运行']);
+  if(onlineAvailable()){
+    if(trainingOptions)tabs.unshift(['trainonline','在线训练']);
+    tabs.unshift(['online','在线推理']);
+  }
   return tabs;
 }
 function onlineAvailable(){return hosted&&method==='rl'&&!chosen().local&&!chosen().standalone;}
@@ -164,11 +167,17 @@ function showMetrics(host,r){
   if(r.selection&&m.moved!==undefined)rows.push(['推荐搬迁设备',fmt(m.moved)+' 台','实施推荐布局时需更换机位的设备编号数']);
   if(r.replay)rows.push(['实际放置',fmt(r.replay.rows.length)+' 步',fmt(r.replay.rows.length-r.replay.automatic.size)+' 步策略决策，'+fmt(r.replay.automatic.size)+' 步自动放置']);
   if(r.device)rows.push(['策略推理设备',r.device,'运行策略网络时使用的计算设备']);
+  if(r.trainingJobId)rows.push(['策略权重来源','工作台训练 · '+r.trainingJobId.slice(0,6),'由本次选中的训练任务生成']);
   if(m.lp_count!==undefined)rows.push([r.replay?'终局 LP 评估':'LP 调用次数',fmt(m.lp_count)+' 次','本次求解记录']);
   if(m.elapsed_sec!==undefined)rows.push([r.replay?'推理及 LP 耗时':'离线求解耗时',grade(m.elapsed_sec)+' 秒',local?'MILP 主求解阶段':'来自本次运行记录']);
   if(r.replay&&!r.certificates&&m.global_relative_gap_bound!==undefined)rows.push(['终局 LP 相对间隙上界',(m.global_relative_gap_bound*100).toExponential(2)+' %','固定布局下运输分配成本的最优性证书']);
   if(r.replay&&!r.certificates&&m.primal_infeasibility!==undefined)rows.push(['终局 LP 可行性残差',String(m.primal_infeasibility),'求解器报告的最大原始不可行量']);
   host.append(simpleTable(['指标','数值','口径'],rows));
+  if(r.trainingJobId&&trainingOptions&&onlineAvailable()){
+    host.append(btn('查看该权重的训练记录',()=>{
+      showTab('trainonline');openTraining(r.trainingJobId);
+    }));
+  }
   if(r.certificates){
     host.append(el('h3','table-title certificate-title','固定布局的运输 LP 证书'));
     const values=[['输入布局',r.certificates.input],['PPO 候选',r.certificates.policy]];
@@ -179,18 +188,26 @@ function showMetrics(host,r){
 function showTab(id,focus=''){
   if(cleanup){cleanup();cleanup=null;}
   tab=id;focused=focus;
+  if(trainingOptions){
+    const params=new URLSearchParams(location.search);
+    if(id==='trainonline'){
+      rememberJob('view','training');
+      if(trainingSelection)rememberJob('training',trainingSelection);
+    }else if(params.get('view')==='training')rememberJob('view',null);
+  }
   const c=chosen(),r=result,tabHost=$('tabs'),host=$('view');tabHost.replaceChildren();host.replaceChildren();
   for(const [k,label] of resultTabs()){
     const item=btn(label,()=>showTab(k),k===id?'on':'');item.setAttribute('aria-current',k===id?'page':'false');tabHost.append(item);
   }
   const expand=btn('放大视图',toggleExpanded,'expand-view');expand.id='expandView';expand.title='展开以便投影，按 Esc 返回';tabHost.append(expand);syncExpanded();
-  const online=id==='online';
+  const online=id==='online'||id==='trainonline';
   $('rlRemote').hidden=online||!onlineAvailable();
   $('loadResult').className=onlineAvailable()?'outline wide':'primary wide';
-  $('title').textContent=online?'全厂布局求解':r?r.title:c.local?'A2 / A3 区域场景':c.label.replace(/^LVHM · /,'').replace(/^导入 · /,'')+' · 场景输入';
+  $('title').textContent=id==='trainonline'?'全厂 PPO 训练':id==='online'?'全厂布局推理':r?r.title:c.local?'A2 / A3 区域场景':c.label.replace(/^LVHM · /,'').replace(/^导入 · /,'')+' · 场景输入';
   $('footerContext').textContent=r&&!online?'来源 · '+r.source:'当前场景 · '+c.label+'  /  '+methodLabel(method);
   $('source').hidden=!r||online;$('kpis').hidden=online;
   if(id==='online')onlineView(host);
+  else if(id==='trainonline')cleanup=trainingView(host);
   else if(id==='map')cleanup=makeMap(host,r,focus);
   else if(id==='table')layoutTable(host,r,n=>showTab('map',n));
   else if(id==='replay'){
@@ -200,7 +217,7 @@ function showTab(id,focus=''){
     cleanup=r.replay?makeMap(host,r,'',r.replay):replayView(host);
   }
   else if(id==='chart')cleanup=chartView(host);
-  else if(id==='training')cleanup=chartView(host,r);
+  else if(id==='training')cleanup=archivedTrainingChart(host);
   else if(id==='flow')localFlow(host);
   else if(id==='metrics')showMetrics(host,r);
   else if(id==='inputs')inputView(host,c.scene,!!c.local);
@@ -233,7 +250,8 @@ function exportJob(){
 function guide(){
   modal('使用指南',body=>{
     section(body,'查看归档','选择求解方法后点“查看离线结果”，可查看已有启发式实验或第 95 轮设备放置回放。');
-    section(body,'运行全厂 PPO','导入生产场景，按需更换起始布局，点击“开始求解”。服务按本次订单评估输入布局和 PPO 候选的运输成本。打开“指标对照”可查看每个候选的成绩，再回放选中候选的真实动作。');
+    section(body,'运行全厂 PPO','导入生产场景，按需更换起始布局，点击“开始推理”。服务按本次订单评估输入布局和 PPO 候选的运输成本。打开“指标对照”可查看每个候选的成绩，再回放选中候选的真实动作。');
+    if(trainingOptions)section(body,'训练和使用新模型','打开“在线训练”，选择轮数后点击“开始训练”。训练完成后，点击“用此权重推理”即可在当前场景生成布局，也可以从训练记录恢复原训练场景。');
     section(body,'切换生产输入','接受场景 XLSX、CSV、JSON 或 SMT2020 order.txt。订单按 E1 的稳态到达率折算为 7 天需求，需求缩放系数为 0.25。JSON 支持更改计划期和产能系数。');
     body.append(btn('下载基准场景 XLSX',()=>downloadTemplate('baseline')),btn('下载配比变化 XLSX',()=>downloadTemplate('changed')));
     if(hosted)body.append(jobDownload('下载 SMT2020 订单 TXT','/api/templates/order.txt'));
@@ -260,8 +278,9 @@ async function importScene(file){
   if(!file)return;const seq=++importSerial;
   try{
     const s=await readSceneFile(file);if(seq!==importSerial)return;
+    const wasTraining=tab==='trainonline';
     const id=caseForScene(s,file.name);chooseCase(id,hosted?'rl':method);
-    if(onlineAvailable())showTab('online');message('已导入 '+file.name+'。');
+    if(wasTraining&&onlineAvailable())showTab('trainonline');message('已导入 '+file.name+'。');
   }catch(e){if(seq===importSerial)message('导入场景失败。'+e.message,true);}
 }
 async function importResult(file,autoplay=false,job=null){
@@ -280,7 +299,12 @@ async function importResult(file,autoplay=false,job=null){
     return r;
   }catch(e){if(seq===importSerial)message('导入结果失败。'+e.message,true);}
 }
-$('cases').onchange=()=>{importSerial++;chooseCase($('cases').value);};
+$('cases').onchange=()=>{
+  importSerial++;
+  const wasTraining=tab==='trainonline';
+  chooseCase($('cases').value);
+  if(wasTraining&&onlineAvailable())showTab('trainonline');
+};
 $('rlRemote').onclick=()=>showTab('online');
 $('loadResult').onclick=showResult;$('exportJob').onclick=exportJob;$('template').onclick=()=>downloadTemplate('baseline');
 $('guide').onclick=guide;$('source').onclick=sourceInfo;$('closeDialog').onclick=()=>$('dialog').close();
@@ -293,22 +317,27 @@ const drop=$('uploadResult');drop.ondragover=e=>{e.preventDefault();drop.classLi
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove('drag');importResult(e.dataTransfer.files[0]);};
 async function startWorkbench(){
   if(!['http:','https:'].includes(location.protocol)){render();return;}
-  const seq=importSerial,key=new URLSearchParams(location.search).get('job');
+  const seq=importSerial,params=new URLSearchParams(location.search),key=params.get('job'),training=params.get('training');
+  const showTrainingFirst=params.get('view')==='training'||isJobId(training)&&!isJobId(key);
   message('正在连接求解服务…');
   try{
     const response=await fetch('/api/input-schema',{cache:'no-store',signal:AbortSignal.timeout(6000)});
     const schema=response.ok?await response.json():null;
     hosted=schema?.properties?.schema?.const==='fab-job-v1';
+    if(hosted)configureTraining(schema);
   }catch{hosted=false;}
   if(seq!==importSerial){render();return;}
   message();
   if(hosted){
     document.querySelector('.online').textContent='●  在线工作台';
     chooseCase('baseline','rl');
-    if(key&&/^[a-f0-9]{40}$/.test(key))restoreJob(key);
+    if(showTrainingFirst&&trainingOptions)showTab('trainonline');
+    if(isJobId(training))openTraining(training,{restoreScene:showTrainingFirst});
+    else if(trainingRuns.size)openTraining(trainingRuns.keys().next().value,{remember:showTrainingFirst});
+    if(isJobId(key)&&(!showTrainingFirst||!trainingOptions))restoreJob(key);
   }else{
     render();
-    if(key)message('当前网址无法连接求解服务。可以刷新重试，或导入已下载的结果包查看回放。',true);
+    if(key||training)message('当前网址无法连接求解服务。可以刷新重试，或导入已下载的结果包查看回放。',true);
   }
 }
 startWorkbench();

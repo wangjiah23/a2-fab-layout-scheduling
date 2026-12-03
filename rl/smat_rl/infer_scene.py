@@ -21,7 +21,13 @@ from .model import SlotActorCritic
 from .placement import GroupDecisionTargets, GroupSlotPlan
 from .rollout import collect_policy
 from .runtime import json_save
-from .scene import apply_scenario, initial_permutation, layout_rows, retain_interchangeable_machines
+from .scene import (
+    apply_scenario,
+    initial_permutation,
+    layout_rows,
+    retain_interchangeable_machines,
+    scenario_fingerprint,
+)
 
 
 @torch.inference_mode()
@@ -181,7 +187,8 @@ def certificate(solution):
 
 def solve(directory, checkpoint, device, fallback_checkpoint=None, sample_seed=None):
     started = time.monotonic()
-    scene = json.loads((directory / "request.json").read_bytes())["scenario"]
+    request = json.loads((directory / "request.json").read_bytes())
+    scene = request["scenario"]
 
     def phase(label):
         json_save(directory / "progress.json", {"phase": label})
@@ -202,6 +209,7 @@ def solve(directory, checkpoint, device, fallback_checkpoint=None, sample_seed=N
     initial = initial_permutation(scene.get("initial_layout"), lp.meta["equipment"])
     original = apply_scenario(lp, scene)
     lp.validate_layout(initial)
+    fingerprint = scenario_fingerprint(lp, initial)
     groups = lp.data["group_ids"]
     kwargs = dict(seed_flow=lp.seed_flow if original else None, columns_per_product=3)
     master = PathLP(lp, **kwargs)
@@ -267,6 +275,10 @@ def solve(directory, checkpoint, device, fallback_checkpoint=None, sample_seed=N
                 certificate=certificate(solution),
                 selected_for_replay=False,
             )
+            training_fingerprint = saved.get("config", {}).get("scenario_fingerprint")
+            if training_fingerprint:
+                record["training_scenario_fingerprint"] = training_fingerprint
+                record["same_training_scenario"] = training_fingerprint == fingerprint
             candidates.append(record)
             if best is None or solution["cost"] < best[0]["cost"]:
                 best = solution, placement, raw, actions, automatic, record
@@ -295,6 +307,7 @@ def solve(directory, checkpoint, device, fallback_checkpoint=None, sample_seed=N
         method="rl",
         policy_device=torch.cuda.get_device_name(device) if device.type == "cuda" else "CPU",
         scenario=scene,
+        scenario_fingerprint=fingerprint,
         layout=rows,
         metrics=metrics,
         selection="initial" if keep else "policy",
@@ -310,6 +323,8 @@ def solve(directory, checkpoint, device, fallback_checkpoint=None, sample_seed=N
             instance_fingerprint=lp.fingerprint,
         ),
     )
+    if request.get("training_job_id"):
+        package["training_job_id"] = request["training_job_id"]
     if scene.get("initial_layout"):
         package["reference_layout"] = layout_rows(lp.meta["equipment"], initial, initial)
     if keep or not np.array_equal(proposed, selected):

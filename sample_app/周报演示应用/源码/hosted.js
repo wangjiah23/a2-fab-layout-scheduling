@@ -1,6 +1,12 @@
 'use strict';
 let liveJob=null, sending=false;
 const finished=status=>['completed','failed'].includes(status);
+const isJobId=id=>typeof id==='string'&&/^[0-9a-f]{40}$/.test(id);
+function rememberJob(key,id){
+  const url=new URL(location.href);
+  if(id)url.searchParams.set(key,id);else url.searchParams.delete(key);
+  history.replaceState(null,'',url);
+}
 function jobDownload(label,url){
   const a=el('a','toolbtn',label);a.href=url;a.download='';return a;
 }
@@ -31,20 +37,23 @@ function onlineView(host){
   card.append(layoutTools,el('h2','','生产场景'),el('p','',chosen().label+' · '+s.demands.length+' 种产品 · '+fmt(sceneFacts(s).lots,3)+' lot'));
   card.append(el('p','muted','服务按同一份订单评估输入布局和 PPO 候选，推荐运输成本较低的方案。完成后可回放选中候选的每一步放置。'));
   const bar=el('div','tools');bar.id='jobActions';
-  bar.append(btn('开始求解',submitJob,'primary'));card.append(bar);host.append(card);refreshRun();
+  bar.append(btn('开始推理',()=>submitJob(),'primary'));
+  if(trainingOptions)bar.append(btn('训练新模型',()=>showTab('trainonline'),'outline'));
+  bar.append(el('div','tools'));card.append(bar);host.append(card);refreshRun();
 }
 function refreshRun(){
   const bar=$('jobActions');if(!bar)return;
-  const start=bar.firstElementChild;
-  start.disabled=sending||!!(liveJob&&!finished(liveJob.status));
-  start.textContent=sending?'正在提交…':'开始求解';
-  while(bar.children.length>1)bar.lastElementChild.remove();
+  const start=bar.firstElementChild,dynamic=bar.lastElementChild;
+  start.disabled=inferenceBusy();
+  start.textContent=sending?'正在提交…':'开始推理';
+  dynamic.replaceChildren();
   if(liveJob){
     const labels={running:liveJob.phase||'正在准备模型',queued:liveJob.queue_position?'排队第 '+liveJob.queue_position+' 位':'已进入求解队列',completed:'求解已完成',failed:liveJob.detail||'求解失败'};
     const scope=liveJob.key===sceneKey(chosen().scene)?'当前场景':'上次提交的场景';
-    const status=el('span','run-status',scope+' · '+(liveJob.offline?'正在等待重新连接':labels[liveJob.status]));status.setAttribute('role','status');bar.append(status);
-    if(liveJob.status==='completed')bar.append(btn('查看上次求解',()=>openJobResult(liveJob,false)));
-    if(liveJob.offline)bar.append(btn('重新连接任务',()=>watchJob(liveJob)));
+    const model=liveJob.trainingId?' · 使用本次训练权重':'';
+    const status=el('span','run-status',scope+model+' · '+(liveJob.offline?'正在等待重新连接':labels[liveJob.status]));status.setAttribute('role','status');dynamic.append(status);
+    if(liveJob.status==='completed')dynamic.append(btn('查看上次求解',()=>openJobResult(liveJob,false)));
+    if(liveJob.offline)dynamic.append(btn('重新连接任务',()=>watchJob(liveJob)));
   }
 }
 async function apiJSON(response){
@@ -54,15 +63,18 @@ async function apiJSON(response){
   }
   return response.json();
 }
-async function submitJob(){
-  if(sending||liveJob&&!finished(liveJob.status))return;
+const inferenceBusy=()=>sending||!!(liveJob&&!finished(liveJob.status));
+async function submitJob(trainingId=null){
+  if(inferenceBusy())return;
   const s=chosen().scene; sending=true;refreshRun();message();
   try{
+    const body={schema:'fab-job-v1',method:'rl',scenario:s};
+    if(trainingId)body.training_job_id=trainingId;
     const response=await fetch('/api/jobs',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({schema:'fab-job-v1',method:'rl',scenario:s})});
+      body:JSON.stringify(body)});
     const item=await apiJSON(response);
-    history.replaceState(null,'','?job='+item.id);
-    watchJob({id:item.id,key:sceneKey(s),status:'queued'});
+    rememberJob('job',item.id);
+    watchJob({id:item.id,key:sceneKey(s),status:'queued',trainingId});
   }catch(err){message(err.message,true);}finally{sending=false;refreshRun();}
 }
 async function openJobResult(job,auto){
@@ -81,7 +93,7 @@ async function restoreJob(id){
     if(seq!==importSerial||liveJob)return;
     const scene=normalizeScene(request.scenario);
     chooseCase(caseForScene(scene,'已提交场景'),'rl');
-    watchJob({id,key:sceneKey(scene),status:'queued'});
+    watchJob({id,key:sceneKey(scene),status:'queued',trainingId:request.training_job_id});
   }catch(err){message('恢复任务失败。'+err.message,true);}
 }
 async function watchJob(job){
@@ -92,8 +104,8 @@ async function watchJob(job){
       const changed=job.status!==next.status||job.phase!==next.phase||job.queue_position!==next.queue_position;
       if(liveJob!==job)return;
       Object.assign(job,next,{queue_position:next.queue_position,phase:next.phase});if(changed)refreshRun();
-      if(job.status==='completed'){await openJobResult(job,true);return;}
-      if(job.status==='failed'){message(job.detail,true);return;}
+      if(job.status==='completed'){refreshTraining();await openJobResult(job,true);return;}
+      if(job.status==='failed'){refreshTraining();message(job.detail,true);return;}
       await new Promise(resolve=>setTimeout(resolve,1800));
     }
   }catch(err){job.offline=true;job.detail=err.message;message('暂时无法读取任务。可重新连接或重新打开本页。'+err.message,true);refreshRun();}

@@ -1,6 +1,6 @@
 # 工作台数据接口
 
-学校服务器预装 SMAT2022 LVHM_E 的 1,068 台生产设备、48 个固定 AMHS、物理槽位、设备端口和有向轨道。用户打开工作台，上传生产输入，按需导入起始布局，点击“开始求解”。[示例文件](../sample_app/周报演示应用/导入示例/) · [工厂数据来源与版本](../rl/data/README.md)
+学校服务器预装 SMAT2022 LVHM_E 的 1,068 台生产设备、48 个固定 AMHS、物理槽位、设备端口和有向轨道。打开工作台后可上传生产输入、按需导入起始布局，再启动训练或推理。[示例文件](../sample_app/周报演示应用/导入示例/) · [工厂数据来源与版本](../rl/data/README.md)
 
 | 用户输入 | 字段和单位 | 如何参与计算 |
 | --- | --- | --- |
@@ -21,6 +21,8 @@ LOT	PART	PRIOR	PIECES	START	RDIST	REPEAT	RUNITS	RPT#	LOTSPERRPT	DUE	ORDER	HOTLOT
 ```json
 {"schema":"fab-job-v1","method":"rl","scenario":{"factory_id":"SMAT2022-LVHM_E","scope":"full","horizon_min":10080,"effective_time_fraction":0.85,"demands":[{"part":"part_1","route":"r_1","demand_lots":6}],"new_routes":[]}}
 ```
+
+训练使用同一份场景发送到 `POST /api/training`，请求可加整数 `cycles`。通过 `GET /api/training/{id}` 查看训练状态，`request.json` 恢复提交时的场景，`metrics.json` 获取逐轮采样指标。训练记录的 `mean_return` 是相对该场景输入布局的平均 LP 降幅比例，乘以 100 后为百分比。训练完成并生成检查点后，向 `POST /api/jobs` 提交推理场景时可加 `training_job_id` 指定这份权重。结果里的 `replay.checkpoint_sha256` 标识实际用于回放的权重。用其他订单推理时会重新计算新订单的成本，结果记录训练场景和推理场景是否一致。
 
 ## 结果和仿真边界
 

@@ -1,10 +1,9 @@
-"""Tie the Linux solver's lifetime to its dispatcher, including abrupt service exits."""
+"""Tie a Linux training or inference process to its dispatcher."""
 
 import ctypes
 import os
 import signal
 import sys
-
 
 if __name__ == "__main__":
     parent_pid = int(sys.argv[1])
@@ -16,4 +15,8 @@ if __name__ == "__main__":
             raise OSError(err, os.strerror(err))
         if os.getppid() != parent_pid:
             sys.exit(1)
-    os.execv(sys.executable, [sys.executable, "-m", "smat_rl.infer_scene", *sys.argv[2:]])
+    args = sys.argv[2:]
+    module = "smat_rl.infer_scene"
+    if args[:1] == ["--training"]:
+        module, args = "smat_rl.train", args[1:]
+    os.execv(sys.executable, [sys.executable, "-m", module, *args])

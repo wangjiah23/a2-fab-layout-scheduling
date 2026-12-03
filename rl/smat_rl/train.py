@@ -1,8 +1,8 @@
 """Train or evaluate PPO on the full original-slot factory layout."""
 
-import csv
 import hashlib
 import json
+import math
 import os
 import time
 from datetime import timedelta
@@ -16,11 +16,13 @@ from torch.nn.parallel import DistributedDataParallel as DDP
 from .cli import configure_ppo_settings, parse_args
 from .env import OriginalSlotEnv, configure_slot_compatibility
 from .lp import OriginalSlotLP, SlotPathWorkers
+from .lp.paths import PathLP
 from .model import SlotActorCritic
 from .placement import GroupDecisionTargets, GroupSlotPlan
 from .ppo import fit_cuda_gradient_batch, ppo_update
 from .rollout import collect_policy
-from .runtime import append_csv, collective_sum, json_save, torch_save
+from .runtime import append_csv, collective_sum, json_save, torch_save, trim_csv_after_cycle
+from .scene import apply_scenario, initial_permutation, load_scenario_file, scenario_fingerprint
 
 
 def certify(pool, layouts, run, cycle, rank, phase):
@@ -34,6 +36,42 @@ def certify(pool, layouts, run, cycle, rank, phase):
     if bad:
         json_save(run / f"lp_rejections_{phase}_rank{rank}_cycle{cycle}.json", bad)
     return results, len(bad)
+
+
+def configure_training_scene(lp, source, saved, rank, world, status):
+    """Configure the reference layout and cost before workers or actor buffers are built."""
+    scenario = load_scenario_file(source) if source else (saved or {}).get("scenario")
+    if scenario is None:
+        return {}
+    if rank == 0 and status is not None:
+        json_save(status, dict(status="starting", phase="计算训练场景的参考运输成本"))
+    initial = initial_permutation(scenario.get("initial_layout"), lp.meta["equipment"])
+    original = apply_scenario(lp, scenario)
+    lp.reference_layout = lp.validate_layout(initial)
+    fingerprint = scenario_fingerprint(lp, lp.reference_layout)
+    if saved is not None:
+        if saved.get("scenario_fingerprint") != fingerprint:
+            raise ValueError("训练场景与检查点不匹配。请使用原订单、路线及起始布局续训。")
+        reference = saved["reference_cost"]
+    else:
+        # Resolve once for all DDP ranks so that reward scales agree exactly.
+        anchor = [None, None]
+        if rank == 0:
+            try:
+                solver = PathLP(lp, seed_flow=lp.seed_flow if original else None)
+                result = solver.shortest_feasible(initial) or solver.solve(initial)
+                anchor[0] = result["cost"]
+            except (RuntimeError, ValueError) as error:
+                anchor[1] = str(error)
+        if world > 1:
+            dist.broadcast_object_list(anchor, src=0)
+        reference, failure = anchor
+        if failure is not None:
+            raise ValueError(f"训练场景的参考布局未能取得运输 LP 证书。{failure}")
+    if not math.isfinite(reference) or reference <= 0:
+        raise ValueError("参考布局的运输成本为零，无法用相对降幅训练。请添加有跨设备运输的工艺路线。")
+    lp.reference_cost = float(reference)
+    return {"scenario": scenario, "scenario_fingerprint": fingerprint}
 
 
 def main(args):
@@ -78,6 +116,22 @@ def main(args):
     torch.manual_seed(args.seed)
     lp = OriginalSlotLP(args.instance)
     configure_slot_compatibility(lp, args.slot_compatibility)
+    try:
+        scene_config = configure_training_scene(
+            lp,
+            getattr(args, "scenario", None),
+            state["config"] if state else None,
+            rank,
+            world,
+            run / "status.json" if evaluation_state is None else None,
+        )
+    except (KeyError, TypeError, ValueError) as error:
+        detail = str(error) if isinstance(error, ValueError) else "训练场景字段无效，请检查订单和路线。"
+        if rank == 0:
+            json_save(run / "status.json", dict(status="failed", detail=detail))
+        if world > 1 and dist.is_initialized():
+            dist.destroy_process_group()
+        raise ValueError(detail) from error
     env = OriginalSlotEnv(lp, evaluate_terminal=False)
     plan = GroupSlotPlan(env)
     local_samples = args.envs_per_rank * min(
@@ -110,6 +164,7 @@ def main(args):
     gradient_generator = torch.Generator(device=device).manual_seed(args.seed + 1000003 + 1009 * rank)
     config = {
         **vars(args),
+        **scene_config,
         "world_size": world,
         "global_episodes_per_cycle": world * args.envs_per_rank,
         "instance_fingerprint": lp.fingerprint,
@@ -132,7 +187,7 @@ def main(args):
         if args.eval_every
         else "off",
         "initialization": "seeded random actor, zero-output state critic, no demonstrations",
-        "torch_version": torch.__version__,
+        "torch_version": str(torch.__version__),
     }
     start_cycle = episodes = training_lp = evaluation_lp = updates = 0
     best = float("inf")
@@ -175,6 +230,8 @@ def main(args):
                 "best_cost",
             ]
         )
+        if start_cycle > args.cycles:
+            raise ValueError("训练目标轮次不能小于检查点已完成的轮次。")
         if world > 1:
             checkpoints = [None] * world
             dist.all_gather_object(checkpoints, (start_cycle, updates))
@@ -182,9 +239,9 @@ def main(args):
                 raise ValueError("Rank checkpoints have different cycle/update counts")
     metrics_path = run / "metrics.csv"
     existing_fields = None
-    if args.resume and rank == 0 and metrics_path.exists():
-        with metrics_path.open(newline="") as handle:
-            existing_fields = next(csv.reader(handle), None)
+    if args.resume and rank == 0:
+        existing_fields = trim_csv_after_cycle(metrics_path, start_cycle)
+        trim_csv_after_cycle(run / "evaluations.csv", start_cycle)
     ddp = (
         DDP(
             actor,
@@ -285,7 +342,12 @@ def main(args):
             return
         if rank == 0:
             json_save(run / "config.json", config)
-            json_save(run / "status.json", dict(status="starting", **config))
+            if scene_config:
+                json_save(run / "scenario.json", scene_config["scenario"])
+            json_save(
+                run / "status.json",
+                dict(**config, status="starting", cycle=start_cycle),
+            )
         if args.eval_every and not args.resume:
             evaluate(0)
         for cycle in range(start_cycle + 1, args.cycles + 1):
@@ -329,7 +391,7 @@ def main(args):
             )
             if counts[0] != counts[1]:
                 raise RuntimeError("Training LP failed certification; PPO update skipped on all ranks")
-            rewards = torch.tensor([1 - item["cost"] / lp.reference_cost for item in results], device=device)
+            rewards = torch.tensor([item["improvement"] for item in results], device=device)
             histories = torch.as_tensor(actions, device=device)
             update_started = time.perf_counter()
             if device.type == "cuda" and cycle == start_cycle + 1:
@@ -415,12 +477,13 @@ def main(args):
                     ),
                 )
             if rank == 0:
-                if cycle == args.cycles or (
-                    args.policy_snapshot_every and cycle % args.policy_snapshot_every == 0
+                if (
+                    cycle < args.cycles
+                    and args.policy_snapshot_every
+                    and cycle % args.policy_snapshot_every == 0
                 ):
-                    name = "final.pt" if cycle == args.cycles else f"policy_cycle{cycle}.pt"
                     torch_save(
-                        run / name,
+                        run / f"policy_cycle{cycle}.pt",
                         dict(
                             model=actor.state_dict(),
                             config=config,
@@ -435,11 +498,13 @@ def main(args):
                     dict(
                         status="running",
                         cycle=cycle,
+                        cycles=args.cycles,
                         episodes=episodes,
                         updates=updates,
                         training_lp_attempts=training_lp,
                         evaluation_lp_attempts=evaluation_lp,
-                        best_cost=best,
+                        best_cost=best if math.isfinite(best) else None,
+                        reference_cost=lp.reference_cost,
                         wall_seconds=time.perf_counter() - started,
                         cycle_seconds=time.perf_counter() - cycle_started,
                     ),
@@ -447,21 +512,34 @@ def main(args):
             if world > 1:
                 dist.barrier()
         if rank == 0:
+            torch_save(
+                run / "final.pt",
+                dict(
+                    model=actor.state_dict(),
+                    config=config,
+                    cycle=args.cycles,
+                    episodes=episodes,
+                    updates=updates,
+                    training_lp_attempts=training_lp,
+                ),
+            )
             json_save(
                 run / "status.json",
                 dict(
                     status="completed",
+                    cycle=args.cycles,
                     cycles=args.cycles,
                     episodes=episodes,
                     updates=updates,
                     training_lp_attempts=training_lp,
                     evaluation_lp_attempts=evaluation_lp,
-                    best_cost=best,
+                    best_cost=best if math.isfinite(best) else None,
+                    reference_cost=lp.reference_cost,
                     wall_seconds=time.perf_counter() - started,
                 ),
             )
     except BaseException as error:
-        failure = dict(status="failed", rank=rank, error=repr(error))
+        failure = dict(status="failed", rank=rank, error=repr(error), detail=str(error))
         json_save(run / f"failure_rank{rank}.json", failure)
         if rank == 0:
             json_save(run / "status.json", failure)

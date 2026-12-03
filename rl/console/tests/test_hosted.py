@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import signal
@@ -50,7 +51,8 @@ class ServiceTests(unittest.TestCase):
             """import json, os, sys, time
 from pathlib import Path
 job = Path(sys.argv[sys.argv.index('--job') + 1])
-route = json.loads((job / 'request.json').read_bytes())['scenario']['demands'][0]['route']
+request = json.loads((job / 'request.json').read_bytes())
+route = request['scenario']['demands'][0]['route']
 with Path('launches.txt').open('a') as launches:
     print(route, file=launches)
 (job / 'solver.pid').write_text(str(os.getpid()))
@@ -64,6 +66,9 @@ if '--fallback-checkpoint' in sys.argv:
     result['second'] = sys.argv[sys.argv.index('--fallback-checkpoint') + 1]
 if '--sample-seed' in sys.argv:
     result['sample_seed'] = int(sys.argv[sys.argv.index('--sample-seed') + 1])
+if 'training_job_id' in request:
+    result['training_job_id'] = request['training_job_id']
+    result['weights'] = Path(sys.argv[sys.argv.index('--checkpoint') + 1]).read_text()
 (job / 'result.json').write_text(json.dumps(result))
 if route != 'missing-zip':
     import zipfile
@@ -72,18 +77,48 @@ if route != 'missing-zip':
 """,
             encoding="utf-8",
         )
+        (module / "train.py").write_text(
+            """import argparse, json, os, sys, time
+from pathlib import Path
+
+parser = argparse.ArgumentParser()
+parser.add_argument('--scene-request', type=Path, required=True)
+parser.add_argument('--run', type=Path, required=True)
+parser.add_argument('--cycles', type=int, required=True)
+parser.add_argument('--resume', action='store_true')
+args, _ = parser.parse_known_args()
+request = json.loads(args.scene_request.read_bytes())
+route = request['scenario']['demands'][0]['route']
+args.run.mkdir(exist_ok=True)
+(args.run / 'trainer.pid').write_text(str(os.getpid()))
+with (args.run / 'attempts.txt').open('a') as attempts:
+    print(route, args.resume, file=attempts)
+(args.run / 'status.json').write_text(json.dumps({'status': 'running', 'cycle': 1, 'reference_cost': 10}))
+(args.run / 'metrics.csv').write_text('cycle,episodes,mean_return,mean_cost\\n1,2,0.25,7.5\\n')
+(args.run / 'last_rank0.pt').write_text(route)
+while route == 'slow' and not Path('release-training').exists():
+    time.sleep(0.01)
+if route == 'invalid':
+    (args.run / 'status.json').write_text(json.dumps({'status': 'failed', 'detail': '设备组不存在'}))
+    sys.exit(1)
+(args.run / 'final.pt').write_text(route)
+(args.run / 'status.json').write_text(json.dumps({'status': 'completed', 'episodes': 2, 'reference_cost': 10}))
+""",
+            encoding="utf-8",
+        )
         self.state = self.root / "jobs"
         self.app = build_app(self.state, Path(sys.executable), self.root / "weights.pt")
 
-    def submit(self, client, route):
+    def submit(self, client, route, *, base="/api/jobs", **extra):
         body = dict(
             schema="fab-job-v1",
             method="rl",
             scenario={"demands": [dict(part="product", route=route, demand_lots=1)]},
+            **extra,
         )
-        response = client.post("/api/jobs", json=body)
+        response = client.post(base, json=body)
         self.assertEqual(response.status_code, 202, response.text)
-        return "/api/jobs/" + response.json()["id"]
+        return base + "/" + response.json()["id"]
 
     def wait(self, read, expected):
         deadline = time.monotonic() + 8
@@ -145,6 +180,74 @@ if route != 'missing-zip':
             )
         with self.assertRaisesRegex(ValueError, "采样种子"):
             build_app(self.state, Path(sys.executable), self.root / "current.pt", sample_seed=2**64)
+
+    def test_two_scenarios_train_independently_and_infer_with_the_selected_checkpoint(self):
+        with TestClient(self.app) as client:
+            self.assertEqual(
+                client.get("/api/input-schema").json()["x-workbench-training"]["max_cycles"], 300
+            )
+            a = self.submit(client, "route_a", base="/api/training", cycles=1)
+            b = self.submit(client, "route_b", base="/api/training", cycles=1)
+            for route, training in [("route_a", a), ("route_b", b)]:
+                with self.subTest(route=route):
+                    self.wait(lambda: client.get(training).json()["status"], "completed")
+                    state = client.get(training).json()
+                    self.assertTrue(state["checkpoint_ready"])
+                    self.assertEqual(state["checkpoint_sha256"], hashlib.sha256(route.encode()).hexdigest())
+                    self.assertEqual(
+                        (state["cycle"], state["cycles"], state["device"], state["reference_cost"]),
+                        (1, 1, "cpu", 10),
+                    )
+                    self.assertEqual(
+                        client.get(training + "/metrics.json").json(),
+                        [{"cycle": 1, "episodes": 2, "mean_return": 0.25, "mean_cost": 7.5}],
+                    )
+                    self.assertEqual(
+                        client.get(training + "/request.json").json()["scenario"]["demands"][0]["route"],
+                        route,
+                    )
+                    key = training.rsplit("/", 1)[1]
+                    job = self.submit(client, "inference_route", training_job_id=key)
+                    self.wait(lambda: client.get(job).json()["status"], "completed")
+                    self.assertEqual(
+                        client.get(job + "/result.json").json(),
+                        {"route": "inference_route", "training_job_id": key, "weights": route},
+                    )
+
+    def test_stop_training_releases_process_and_unblocks_inference(self):
+        with TestClient(self.app) as client:
+            training = self.submit(client, "slow", base="/api/training", cycles=2)
+            key = training.rsplit("/", 1)[1]
+            pid_file = self.state / "training" / key / "output" / "trainer.pid"
+            self.wait(pid_file.exists, True)
+            pid = int(pid_file.read_text())
+            waiting = self.submit(client, "queued", base="/api/training")
+            self.assertEqual(client.get(waiting).json()["queue_position"], 1)
+            self.assertEqual(client.post(waiting + "/stop").json()["status"], "cancelled")
+            infer = dict(
+                schema="fab-job-v1",
+                method="rl",
+                scenario={"demands": [dict(part="product", route="r_1", demand_lots=1)]},
+                training_job_id=key,
+            )
+            self.assertEqual(client.post("/api/jobs", json=infer).status_code, 409)
+            rank = self.submit(client, "valid")
+            self.assertEqual(client.post(training + "/stop").json()["status"], "stopping")
+            self.wait(lambda: client.get(training).json()["status"], "cancelled")
+            self.assertFalse(client.get(training).json()["checkpoint_ready"])
+            self.wait(lambda: client.get(rank).json()["status"], "completed")
+        with self.assertRaises(ProcessLookupError):
+            os.kill(pid, 0)
+
+    def test_restart_resumes_an_interrupted_training_using_its_own_inputs(self):
+        with TestClient(self.app) as client:
+            training = self.submit(client, "slow", base="/api/training", cycles=2)
+            output = self.state / "training" / training.rsplit("/", 1)[1] / "output"
+            self.wait((output / "last_rank0.pt").exists, True)
+        (self.root / "release-training").touch()
+        with TestClient(self.app) as client:
+            self.wait(lambda: client.get(training).json()["status"], "completed")
+            self.assertEqual((output / "attempts.txt").read_text().splitlines(), ["slow False", "slow True"])
 
     @unittest.skipUnless(sys.platform == "linux", "the school server uses Linux parent-death signals")
     def test_linux_solver_exits_if_dispatcher_is_killed(self):
