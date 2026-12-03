@@ -304,7 +304,7 @@ scene = dict(
 )
 descriptor = {
     "factory_id": factory_id,
-    "title": f"北区试验厂 · {n} 台设备",
+    "title": meta["title"],
     "scene": scene,
     "routes": {
         route_ids[p]: [[op["step"], "process", op["stnfam"], op["tau_per_lot"], op["desc"]] for op in ops]
