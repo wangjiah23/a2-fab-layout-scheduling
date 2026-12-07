@@ -1,0 +1,7 @@
+/local/
+/build/
+__pycache__/
+*.py[cod]
+.DS_Store
+*.blend[0-9]*
+*.log
