@@ -1,0 +1,110 @@
+"""Generate a read-back-verified modular Blender scene and browser twin inputs."""
+
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(ROOT / 'layout3d'))
+
+from prepare_scene import build_scene, from_factory_tracks
+from scene_data import read_json, write_json
+from transport import transport_replay
+
+NORTH_REV = '8303d7287fbd34ee8105419f5569d1a863540181'
+NORTH_PREFIX = 'rl/data/factories/north-cell'
+
+
+def blender_job(runtime, script, options, log_dir, name):
+    args = [*runtime, str(script), '--', *map(str, options)]
+    log = log_dir / f'{name}.log'
+    with log.open('wb') as sink:
+        result = subprocess.run(args, stdout=sink, stderr=subprocess.STDOUT)
+    if result.returncode:
+        raise RuntimeError(f'{name} failed. {log}\n{log.read_text("utf-8", errors="replace")[-4000:]}')
+    print(name, flush=True)
+
+
+def north_inputs(output):
+    source = output / 'source'
+    source.mkdir(exist_ok=True)
+    names = ('factory.json', 'instance/instance.json', 'instance/plant.json', 'rail_ports.json', 'validation.json')
+    for rel in names:
+        path = source / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        raw = subprocess.check_output(['git', 'show', f'{NORTH_REV}:{NORTH_PREFIX}/{rel}'], cwd=ROOT)
+        path.write_bytes(raw)
+
+    instance = read_json(source / 'instance/instance.json')
+    factory = read_json(source / 'factory.json')
+    rails, ports = from_factory_tracks(read_json(source / 'rail_ports.json'))
+    fixed = [dict(row, asset_id='process_cell') for row in read_json(source / 'instance/plant.json')['fixed']]
+    groups = {row['group']: 'inspection_cell' if 'met' in row['group'].casefold() else 'process_cell'
+              for row in instance['equipment']}
+    scene = build_scene(instance, rails, ports, fixed, groups, factory['factory_id'], factory['title'])
+    path = output / 'scene.json'
+    write_json(path, scene)
+    recipe = next(row['route'] for row in factory['scene']['demands'] if row['part'] == 'part_1')
+    operations = [row for row in factory['routes'][recipe] if row[1] == 'process'][:4]
+    return path, recipe, operations
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--blender', default='blender', help='Blender 5.3 executable')
+    parser.add_argument('--case', choices=('north', 'starter'), default='north')
+    parser.add_argument('--scene', type=Path, help='Own fab-scene-3d-v1 input')
+    parser.add_argument('--assets', type=Path, help='Own asset_catalog.json')
+    parser.add_argument('--layout', type=Path)
+    parser.add_argument('--b19-reference', type=Path)
+    parser.add_argument('--output', required=True, type=Path)
+    args = parser.parse_args()
+    if bool(args.scene) != bool(args.assets):
+        parser.error('--scene and --assets must be supplied together for an external scene')
+    runtime = [
+        args.blender, '--background', '--factory-startup', '--disable-autoexec',
+        '--python-exit-code', '1', '--python',
+    ]
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    recipe, operations = None, []
+    if args.scene:
+        scene, assets = args.scene.resolve(), args.assets.resolve()
+    else:
+        generated = output / 'starter-assets'
+        blender_job(runtime, ROOT / 'examples/starter/make_assets.py', [generated], output, '01 assets')
+        assets = generated / 'asset_catalog.json'
+        if args.case == 'north':
+            scene, recipe, operations = north_inputs(output)
+        else:
+            scene = ROOT / 'examples/starter/scene.json'
+
+    blend = output / 'factory.blend'
+    report_path = output / 'report.json'
+    common = ['--scene', scene, '--assets', assets]
+    if args.layout:
+        common.extend(['--layout', args.layout.resolve()])
+    render = [*common, '--output', blend, '--report', report_path]
+    if args.b19_reference:
+        render.extend(['--b19-reference', args.b19_reference.resolve()])
+    blender_job(runtime, ROOT / 'layout3d/render_scene.py', render, output, '02 modular scene')
+    verify = ['--blend', blend, *common, *(['--expect-b19'] if args.b19_reference else [])]
+    blender_job(runtime, ROOT / 'scripts/verify_scene.py', verify, output, '03 Blender readback')
+    blender_job(runtime, HERE / 'export_glb.py', [blend, output / 'factory.glb'], output, '04 glTF export')
+
+    report = read_json(report_path)
+    metadata = transport_replay(scene, args.layout, recipe, operations)
+    metadata.update(source_revision=NORTH_REV if operations else None,
+                    model_revision=subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True, cwd=ROOT).strip(),
+                    starter_assets=not bool(args.assets), architecture=report['bay_fit_out'])
+    write_json(output / 'twin.json', metadata)
+    print(json.dumps({key: report[key] for key in ('production_equipment', 'production_bays', 'fixed_equipment',
+                                                  'rail_links', 'source_ports', 'max_blender_position_error_m')}), flush=True)
+    print(output, flush=True)
+
+
+if __name__ == '__main__':
+    main()

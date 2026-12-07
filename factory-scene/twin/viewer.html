@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>A2 · 北区试验厂数字孪生</title>
+  <!-- __LICENSE__ -->
+  <style>__CSS__</style>
+</head>
+<body>
+  <header class="masthead">
+    <div class="brand">
+      <span class="wafer-mark" aria-hidden="true"></span>
+      <div><b>A2 FAB</b><span>半导体制造系统</span></div>
+    </div>
+    <div class="masthead-title">
+      <h1 id="title">北区试验厂数字孪生</h1>
+      <p id="factory-id"></p>
+    </div>
+    <div class="masthead-actions">
+      <span class="replay-mode" id="replay-mode">离线仿真</span>
+      <button type="button" id="fullscreen" class="secondary">全屏</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="column left" aria-label="厂区概览">
+      <section class="panel inventory">
+        <h2>厂区概览</h2>
+        <dl>
+          <div><dt>生产设备</dt><dd><b id="machine-count">—</b><small>台</small></dd></div>
+          <div><dt>生产 Bay</dt><dd><b id="bay-count">—</b><small>个</small></dd></div>
+          <div><dt>有向轨道</dt><dd><b id="rail-count">—</b><small>段</small></dd></div>
+          <div><dt>搬运端口</dt><dd><b id="port-count">—</b><small>个</small></dd></div>
+        </dl>
+      </section>
+      <section class="panel distribution">
+        <div class="panel-heading"><h2>Bay 设备分布</h2><span>台</span></div>
+        <div id="bay-chart" class="bay-chart"></div>
+      </section>
+      <section class="panel layers" aria-label="模型图层">
+        <h2>模型图层</h2>
+        <div class="layer-row">
+          <label><input type="checkbox" data-layer="walls" checked>围护</label>
+          <label><input type="checkbox" data-layer="roof">吊顶</label>
+          <label><input type="checkbox" data-layer="services" checked>厂务</label>
+          <label><input type="checkbox" data-layer="rails" checked>轨道</label>
+        </div>
+      </section>
+    </aside>
+
+    <section class="stage" aria-label="交互式厂区模型">
+      <div id="canvas" class="canvas"></div>
+      <div class="stage-top">
+        <div class="stage-title"><h2>3D 厂区</h2><span id="bay-tag" hidden></span></div>
+        <div class="selector" aria-label="镜头">
+          <button data-view="plant" type="button" aria-pressed="true">总览</button>
+          <button data-view="bay" type="button" aria-pressed="false">Bay</button>
+          <button data-view="station" type="button" aria-pressed="false">工位</button>
+          <button data-view="follow" type="button" aria-pressed="false">跟车</button>
+        </div>
+      </div>
+      <div id="map-labels" class="map-labels"></div>
+      <div id="stage-label" class="model-label" hidden></div>
+      <div id="loading" role="status" class="loading">正在加载厂区模型…</div>
+      <div class="stage-bottom">
+        <div id="legend" class="legend" hidden><i></i>当前 OHT 路线</div>
+        <span class="orbit-help">拖动旋转 · 滚轮缩放</span>
+      </div>
+    </section>
+
+    <aside class="column right" aria-label="运行回放与定位">
+      <section id="story" class="panel story">
+        <div class="panel-heading"><h2>批次流程</h2><span id="recipe"></span></div>
+        <div class="current" id="current">
+          <span class="lot-label">LOT-01</span>
+          <strong id="phase">—</strong>
+          <span id="movement">—</span>
+        </div>
+        <ol id="operations" class="operations"></ol>
+      </section>
+      <section id="routes-panel" class="panel routes">
+        <div class="panel-heading"><h2>OHT 搬运路段</h2><span>m</span></div>
+        <div id="route-chart" class="route-chart"></div>
+        <div class="time-share">
+          <div class="time-donut" id="time-donut">
+            <b id="move-share">—</b><span>搬运占比</span>
+          </div>
+          <dl>
+            <div><dt>加工</dt><dd id="process-time">—</dd></div>
+            <div><dt>搬运及装卸</dt><dd id="transport-time">—</dd></div>
+          </dl>
+        </div>
+      </section>
+      <section class="panel inspect" aria-label="工位定位">
+        <h2>工位定位</h2>
+        <div class="fields">
+          <label for="bay"><span>Bay</span><select id="bay"></select></label>
+          <label for="machine"><span>机台</span><select id="machine"></select></label>
+        </div>
+        <div class="station-id"><b id="name">—</b><span id="slot"></span></div>
+        <dl class="station-specs">
+          <div><dt>机组</dt><dd id="group">—</dd></div>
+          <div><dt>端口</dt><dd id="port">—</dd></div>
+        </dl>
+      </section>
+    </aside>
+
+    <section class="timeline panel" id="timeline" aria-label="回放时间轴">
+      <div class="timeline-controls">
+        <h2>回放时间轴</h2>
+        <button id="play" type="button" class="primary">▶ 播放</button>
+        <button data-handoff="load" type="button" class="secondary">装载近景</button>
+        <button data-handoff="arrive" type="button" class="secondary">卸载近景</button>
+        <label class="sr" for="speed">播放倍速</label>
+        <select id="speed" title="播放倍速"><option value="1">1×</option><option value="4" selected>4×</option><option value="30">30×</option><option value="300">300×</option></select>
+        <div class="timeline-clock"><span>仿真时刻</span><output id="clock">—</output></div>
+      </div>
+      <div class="timeline-track">
+        <div class="timeline-bands" id="timeline-bands" aria-hidden="true"></div>
+        <label class="sr" for="seek">仿真时刻</label>
+        <input id="seek" type="range" min="0" value="0" step="any">
+      </div>
+    </section>
+    <details class="notes">
+      <summary>场景与回放口径</summary>
+      <p id="source-note"></p>
+      <p id="replay-note"></p>
+    </details>
+  </main>
+  <script id="model" type="application/octet-stream">__MODEL__</script>
+  <script id="data" type="application/octet-stream">__DATA__</script>
+  <script>__JS__</script>
+</body>
+</html>

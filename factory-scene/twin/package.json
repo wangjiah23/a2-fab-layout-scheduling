@@ -1,0 +1,8 @@
+{
+  "name": "a2-modular-bays-twin",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node pack.mjs" },
+  "dependencies": { "three": "0.187.0" },
+  "devDependencies": { "esbuild": "0.28.2" }
+}
