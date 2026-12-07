@@ -1,0 +1,19 @@
+{
+  "schema": "fab-scene-3d-v1", "factory": "starter-line", "distance_unit": "m",
+  "placements": [
+    {"slot_id": 10, "equipment": "CELL-01", "tool_group": "PROCESS", "bay": "P1",
+     "asset_id": "process_cell", "origin_m": [-3, 0, 0], "slot_extent_m": [2, 2.5],
+     "yaw_z_deg": 180, "port_id": "PORT-10"},
+    {"slot_id": 20, "equipment": "QC-01", "tool_group": "INSPECTION", "bay": "P1",
+     "asset_id": "inspection_cell", "origin_m": [0, 0, 0], "slot_extent_m": [2, 2.5], "yaw_z_deg": 180},
+    {"slot_id": 30, "equipment": "CELL-02", "tool_group": "PROCESS", "bay": "P2",
+     "asset_id": "process_cell", "origin_m": [4, 0, 0], "slot_extent_m": [2, 2.5], "yaw_z_deg": 180}
+  ],
+  "rails": [
+    {"name": "LINK-01", "bay": "P1", "from_node": "N0", "to_node": "N1",
+     "curve": false, "start_m": [-5, 2.75], "end_m": [6, 2.75]}
+  ],
+  "ports": [
+    {"name": "PORT-10", "rail_id": "LINK-01", "source_equipment": "CELL-01", "xy_m": [-3, 2.75]}
+  ]
+}

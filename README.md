@@ -8,6 +8,7 @@
 | --- | --- |
 | [`lp-heuristic/`](lp-heuristic/) | LP 模型、启发式算法、配置与运行入口 |
 | [`rl/`](rl/) | 强化学习环境、策略、训练与评估代码 |
+| [`factory-scene/`](factory-scene/) | Blender 厂房模块、可换布局渲染与通用建模 Skill |
 | [`data/`](data/) | 两个模块共用的数据说明与可公开的小型算例 |
 | [`docs/`](docs/) | 问题定义、实验对比与项目文档 |
 

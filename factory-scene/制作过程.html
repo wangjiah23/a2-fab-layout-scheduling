@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>厂房场景制作过程</title>
+<style>
+:root{color-scheme:light;--paper:#eff3f0;--ink:#172c27;--muted:#4b6259;--line:#d0ded5;--accent:#265f48;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink)}
+main{width:min(1130px,calc(100% - 40px));margin:0 auto;padding:44px 0 58px}
+header{background:#18352d;color:#f4f8f5;border-radius:18px;padding:clamp(23px,5vw,46px)}
+h1,h2,p,figure{margin:0}
+h1{font-size:clamp(29px,5vw,48px);letter-spacing:-.04em}
+header p{max-width:650px;margin:10px 0 19px;line-height:1.65;color:#d2e5da}
+nav{display:flex;gap:8px;flex-wrap:wrap}
+nav a{display:inline-block;color:#effaf3;border:1px solid #698a7b;border-radius:7px;padding:7px 12px;text-decoration:none}
+nav a:hover{background:#305143}
+section{padding:25px 0;border-bottom:1px solid var(--line)}
+h2{font-size:clamp(20px,3vw,27px);letter-spacing:-.025em;margin-bottom:8px}
+section p{line-height:1.75;color:var(--muted);margin-bottom:11px}
+a{color:var(--accent);text-underline-offset:3px}
+a:focus-visible{outline:2px solid #346f58;outline-offset:5px}
+.links{display:flex;gap:8px 18px;flex-wrap:wrap;font-size:.92rem}
+.grid{display:grid;gap:13px;grid-template-columns:repeat(2,minmax(0,1fr));margin:13px 0}
+figure{background:#f9fcfa;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+figure img{display:block;width:100%;height:auto;aspect-ratio:16/10;object-fit:contain;background:#dce5df}
+figcaption{padding:8px 12px;font-size:.875rem}
+.studies{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:15px 0}
+.study{border:1px solid var(--line);border-radius:10px;background:#f9fcfa;overflow:hidden}
+.study h3{font-size:.95rem;margin:0;padding:10px 12px}
+.study .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line)}
+.study figure{border:0;border-radius:0}
+.study figcaption{color:var(--muted)}
+footer{color:var(--muted);font-size:.85rem;line-height:1.65;padding-top:16px}
+@media(max-width:640px){main{width:calc(100% - 26px);padding-top:16px}.grid,.studies{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>厂房场景制作过程</h1>
+<p>从厂房设备表和轨道数据出发，按实拍细化机台，再用同一套渲染入口展示原厂、求解布局和不同规模的厂区。</p>
+<nav aria-label="制作步骤">
+<a href="#data">数据与规范</a><a href="#reference">实拍与白模</a><a href="#assets">模型细化</a><a href="#layout">可变布局</a>
+</nav>
+</header>
+<section id="data">
+<h2>核对厂房数据和安装条件</h2>
+<p>对 SMAT2022 先核对设备槽位、轨道端点和装载口，将坐标统一转换为米。以 B19 为样板，参考洁净区和维护夹道的资料，核对操作面、净空及轨道与料盒的相对位置。</p>
+<div class="links"><a href="local/showcase/full/场景数据/SMAT2022_LVHM_E.json">原厂场景数据</a><a href="local/showcase/b19/场景说明.md">B19 依据与假设</a></div>
+</section>
+<section id="reference">
+<h2>收集实拍，保留白模</h2>
+<p>按工艺设备、搬运与缓存、洁净室构件和厂房环境整理实拍。用白模核对体量、朝向和装卸位置，保留初版及可复用的外部原件。</p>
+<div class="grid">
+<figure><img loading="lazy" src="local/references/photos/dry_etch_icp/original_5258147.png" alt="UC San Diego Nano3 发布的 Oxford Cobra 300 装机实拍"><figcaption>Cobra 300 装机实拍 · UC San Diego Nano3</figcaption></figure>
+<figure><img loading="lazy" src="local/assets/whitebox/初版资产图册.png" alt="首版工艺设备和厂务构件模型图册"><figcaption>首版模型库 · 检查设备体量和外包</figcaption></figure>
+</div>
+<div class="links"><a href="local/references/index.html">浏览实拍图库</a><a href="local/assets/whitebox/asset_catalog.json">白模与初版模型</a></div>
+</section>
+<section id="assets">
+<h2>在 Blender 中细化模型</h2>
+<p>按实拍核对外包、装载器、检修面和材质。以下为同视角对照。</p>
+<div class="studies">
+<article class="study"><h3>Cobra 刻蚀机</h3><div class="pair">
+<figure><img loading="lazy" src="local/showcase/asset-study/dry_etch_icp_旧版.png" alt="Cobra 刻蚀机优化前"><figcaption>优化前</figcaption></figure>
+<figure><img loading="lazy" src="local/showcase/asset-study/dry_etch_icp_新版.png" alt="Cobra 刻蚀机优化后"><figcaption>优化后</figcaption></figure>
+</div></article>
+<article class="study"><h3>离子注入机</h3><div class="pair">
+<figure><img loading="lazy" src="local/showcase/asset-study/ion_implanter_旧版.png" alt="离子注入机优化前"><figcaption>优化前</figcaption></figure>
+<figure><img loading="lazy" src="local/showcase/asset-study/ion_implanter_新版.png" alt="离子注入机优化后"><figcaption>优化后</figcaption></figure>
+</div></article>
+<article class="study"><h3>立式热处理炉</h3><div class="pair">
+<figure><img loading="lazy" src="local/showcase/asset-study/thermal_furnace_旧版.png" alt="立式热处理炉优化前"><figcaption>优化前</figcaption></figure>
+<figure><img loading="lazy" src="local/showcase/asset-study/thermal_furnace_新版.png" alt="立式热处理炉优化后"><figcaption>优化后</figcaption></figure>
+</div></article>
+<article class="study"><h3>晶圆前端搬运模块</h3><div class="pair">
+<figure><img loading="lazy" src="local/showcase/asset-study/efem_旧版.png" alt="晶圆前端搬运模块优化前"><figcaption>优化前</figcaption></figure>
+<figure><img loading="lazy" src="local/showcase/asset-study/efem_新版.png" alt="晶圆前端搬运模块优化后"><figcaption>优化后</figcaption></figure>
+</div></article>
+</div>
+<div class="links"><a href="local/assets/finished/asset_catalog.json">33 对 Blender／GLB 模型</a><a href="local/showcase/b19/B19_场景预览.html">B19 操作区与 OHT 交接</a></div>
+</section>
+<section id="layout">
+<h2>导入布局，重新生成场景</h2>
+<p>厂区几何与设备分配分别读入。SMAT2022 的三个布局共用 40 个 Bay 的机位和轨网。围护、吊顶、灯光和维护设施按各 Bay 的用途生成，北区 233 台用自己的几何和端口重建。</p>
+<div class="grid">
+<figure><img loading="lazy" src="local/showcase/full/渲染/SMAT2022_PPO布局.png" alt="SMAT2022 全厂 PPO 布局鸟瞰"><figcaption>SMAT2022 布局总览 · 1,068 台设备</figcaption></figure>
+<figure><img loading="lazy" src="local/showcase/full/渲染/北区233台_PPO布局.png" alt="独立的北区 233 台试验厂布局"><figcaption>北区试验厂 · 独立几何，233 台设备</figcaption></figure>
+</div>
+<div class="links"><a href="local/showcase/full/全厂布局预览.html">打开可交互布局对照</a><a href="local/showcase/full/厂务模块与净空.html">查看 Bay 近景和净空核对</a><a href="docs/layout-format.md">查看布局输入格式</a><a href="skills/factory-scene-modeling/SKILL.md">通用建模 Skill</a></div>
+</section>
+<footer>设备采用可核对外形的工艺代表模型。厂房局部细节和源数据未给出的弯轨曲率使用展示估绘。<a href="docs/sources.md">来源与许可</a></footer>
+</main>
+</body>
+</html>
