@@ -18,6 +18,7 @@
       <p id="factory-id"></p>
     </div>
     <div class="masthead-actions">
+      <label id="layout-control" class="layout-control" for="layout-select" hidden><span class="sr">厂区与布局</span><select id="layout-select" title="切换厂区与布局"></select></label>
       <span class="replay-mode" id="replay-mode">离线仿真</span>
       <button type="button" id="fullscreen" class="secondary">全屏</button>
     </div>
@@ -51,6 +52,7 @@
 
     <section class="stage" aria-label="交互式厂区模型">
       <div id="canvas" class="canvas"></div>
+      <img id="reference-render" class="reference-render" alt="所选布局和视角的 Blender Cycles 渲染" hidden>
       <div class="stage-top">
         <div class="stage-title"><h2>3D 厂区</h2><span id="bay-tag" hidden></span></div>
         <div class="selector" aria-label="镜头">
@@ -65,10 +67,12 @@
       </div>
       <div id="map-labels" class="map-labels"></div>
       <div id="stage-label" class="model-label" hidden></div>
+      <div id="joint-controls" class="joint-controls" hidden></div>
       <div id="loading" role="status" class="loading">正在加载厂区模型…</div>
       <div class="stage-bottom">
         <div id="legend" class="legend" hidden><i></i>当前 OHT 路线</div>
         <span class="orbit-help" id="orbit-help">拖动旋转 · 滚轮缩放</span>
+        <button id="render-toggle" class="secondary" type="button" aria-pressed="false" hidden>Blender 渲染</button>
       </div>
     </section>
 
@@ -96,7 +100,7 @@
         </div>
       </section>
       <section class="panel inspect" aria-label="工位定位">
-        <h2>工位定位</h2>
+        <div class="panel-heading"><h2>工位定位</h2><button id="joint-open" class="secondary" type="button" aria-pressed="false" hidden>关节预览</button></div>
         <div class="fields">
           <label for="bay"><span>Bay</span><select id="bay"></select></label>
           <label for="machine"><span>机台</span><select id="machine"></select></label>
@@ -116,6 +120,7 @@
         <button id="play" type="button" class="primary">▶ 播放</button>
         <button id="seek-load" data-handoff="load" type="button" class="secondary">装载近景</button>
         <button id="seek-arrive" data-handoff="arrive" type="button" class="secondary">卸载近景</button>
+        <label id="motion-field" for="motion" hidden><span class="sr">交接动作</span><select id="motion"></select></label>
         <label class="sr" for="speed">播放倍速</label>
         <select id="speed" title="播放倍速"><option value="1">1×</option><option value="4" selected>4×</option><option value="30">30×</option><option value="300">300×</option></select>
         <div class="timeline-clock"><span>仿真时刻</span><output id="clock">—</output></div>

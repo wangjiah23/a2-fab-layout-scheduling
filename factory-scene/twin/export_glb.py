@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 import re
 import struct
 import sys
@@ -9,6 +10,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import bpy
+from mathutils import Quaternion
 
 
 WALL_PARTS = {'Exterior shell', 'Flush wall panel', 'Wall framing', 'Wall header', 'Observation glass'}
@@ -19,6 +21,11 @@ NATIVE_CAMERAS = {
     '02 | IMP0107 carrier handoff': 'B19:handoff',
 }
 OVERVIEW_SCENE = 'Equipment overview meshes'
+JOINTS = (
+    ('Loadlock lid pivot | local X', '装载仓盖', (-1, 0, 0), 35),
+    ('Left glazed door hinge pivot', '左侧维护门', (0, -1, 0), 42),
+    ('Right glazed door hinge pivot', '右侧维护门', (0, 1, 0), 42),
+)
 
 
 def classify(collection):
@@ -93,6 +100,23 @@ def has_motion(obj):
     return obj is not None
 
 
+def add_joint_preview(overview, asset, name):
+    found = False
+    for prefix, label, axis, angle in JOINTS:
+        joint = next((obj for obj in asset.all_objects if obj.name.startswith(prefix) and obj.children), None)
+        if joint:
+            joint['twin_joint'] = label
+            joint['twin_axis'] = axis
+            joint['twin_angle'] = angle
+            found = True
+    if found:
+        inspector = bpy.data.objects.new('Articulated | ' + name, None)
+        inspector.instance_type = 'COLLECTION'
+        inspector.instance_collection = asset
+        inspector['twin_articulated_asset'] = name
+        overview.collection.objects.link(inspector)
+
+
 def consolidate_instances(scene, view_layer):
     """Evaluate and join each shared model once, while preserving its instance transforms."""
     groups = defaultdict(list)
@@ -154,6 +178,7 @@ def consolidate_instances(scene, view_layer):
         if equipment:
             name = equipment['asset_id']
             result['twin_asset'] = name
+            add_joint_preview(overview, asset, name)
             # A separate glTF scene supplies lighter geometry for distant views.
             # The normal glTF scene contains the full evaluated geometry.
             distant = bpy.data.objects.new('Overview | ' + name, result.data)
@@ -211,6 +236,23 @@ def portable_floor(scene, detailed):
                 uv.data[loop.index].uv = (world.x / .6, world.y / .6)
 
 
+def portable_lights(scene):
+    basis = Quaternion((1, 0, 0), -math.pi / 2)
+    lights = []
+    for obj in scene.objects:
+        if obj.type != 'LIGHT' or obj.data.type != 'AREA' or obj.hide_render:
+            continue
+        position = basis @ obj.matrix_world.translation
+        rotation = basis @ obj.matrix_world.to_quaternion()
+        light = obj.data
+        lights.append({
+            'p': list(position), 'q': [rotation.x, rotation.y, rotation.z, rotation.w],
+            'w': light.size, 'h': light.size_y if light.shape in ('RECTANGLE', 'ELLIPSE') else light.size,
+            'energy': light.energy, 'color': list(light.color),
+        })
+    return lights
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('blend', type=Path)
@@ -257,7 +299,8 @@ def main():
         if set(cameras) != actual_cameras or (animated and not doc.get('animations')):
             raise ValueError('The GLB did not retain the source cameras or B19 animation')
         report = json.loads(scene['fab3d_report'])
-        info = {'report': report, 'cameras': cameras, 'overviewScene': OVERVIEW_SCENE}
+        info = {'report': report, 'cameras': cameras, 'overviewScene': OVERVIEW_SCENE,
+                'lights': portable_lights(scene)}
         if animated:
             fps = scene.render.fps / scene.render.fps_base
             info['animation'] = {

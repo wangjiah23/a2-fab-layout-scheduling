@@ -7,6 +7,9 @@ import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { installFactoryGeometry } from './factory_geometry.js';
+import { createHandoff } from './handoff.js';
+import { jointInspection } from './joint_view.js';
+import { roomLighting } from './room_lights.js';
 
 const el = id => document.getElementById(id);
 const point = coords => new THREE.Vector3(...coords);
@@ -73,24 +76,17 @@ function carrier(scene) {
 function createView(gltf, data) {
   const model = gltf.scene;
   const sourceCameras = new Map();
+  const assetsByDevice = new Map();
   model.traverse(node => {
     if (node.isPerspectiveCamera && node.userData.twin_camera) sourceCameras.set(node.userData.twin_camera, node);
+    if (node.userData.equipment && node.userData.asset_id) assetsByDevice.set(node.userData.equipment, node.userData.asset_id);
   });
   const overviewIndex = data.overviewScene
     ? gltf.parser.json.scenes.findIndex(scene => scene.name === data.overviewScene) : -1;
   if (data.overviewScene && overviewIndex < 0) throw new Error('缺少全厂总览几何');
-  const updateDetail = installFactoryGeometry(model, gltf.scenes[overviewIndex]);
-  let mixer, transferAction;
-  if (data.transfer) {
-    const [clip] = gltf.animations;
-    if (!clip || Math.abs(clip.duration - data.end) > 1 / data.transfer.fps) {
-      throw new Error('B19 动画与原工程帧数不一致');
-    }
-    mixer = new THREE.AnimationMixer(model);
-    transferAction = mixer.clipAction(clip).setLoop(THREE.LoopOnce, 0);
-    transferAction.clampWhenFinished = true;
-    transferAction.play();
-  }
+  const overview = gltf.scenes[overviewIndex];
+  const updateDetail = installFactoryGeometry(model, overview);
+  const handoffPlayer = createHandoff(model, gltf.animations, data);
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -109,6 +105,7 @@ function createView(gltf, data) {
   sampler.dispose();
   const ambient = new THREE.HemisphereLight(0xe1f5ff, 0x6b7f9f, 1.04);
   scene.add(model, ambient);
+  const roomLights = roomLighting(scene, data.lights);
   const key = new THREE.DirectionalLight(0xfff5e8, 2.42);
   const keyOffset = new THREE.Vector3(41, 116, 55);
   key.castShadow = true;
@@ -159,7 +156,8 @@ function createView(gltf, data) {
     [bounds.max.x + .45, grid.position.y + .03, bounds.max.z + .45],
     [bounds.max.x + .45, grid.position.y + .03, bounds.min.z - .45],
   ].map(point));
-  scene.add(new THREE.LineLoop(border, new THREE.LineBasicMaterial({ color: 0x509abf })));
+  const perimeter = new THREE.LineLoop(border, new THREE.LineBasicMaterial({ color: 0x509abf }));
+  scene.add(perimeter);
 
   const car = data.moves.length ? carrier(scene) : null;
   const route = new Line2(new LineGeometry(), new LineMaterial({
@@ -174,6 +172,10 @@ function createView(gltf, data) {
   const cameraProjection = new THREE.Vector3();
   const fit = new THREE.Vector3(12, 12);
   let dirty = true, routeIndex = -1, label = null, mode = 'plant', railsVisible = true;
+  const jointView = jointInspection(scene, overview, assetsByDevice, el('joint-controls'), () => {
+    key.shadow.needsUpdate = true;
+    dirty = true;
+  });
   const stationById = new Map(data.machines.map(item => [item.id, item]));
   const bayBoxes = new Map(data.bays.map(bay => {
     const box = new THREE.Box3().setFromPoints(data.machines.filter(row => row.bay === bay).map(row => point(row.position)));
@@ -228,9 +230,13 @@ function createView(gltf, data) {
     mode = nextMode;
     const keyCamera = mode === 'handoff' ? 'B19:handoff' : `${station}:${mode}`;
     const room = sourceCameras.get(keyCamera);
+    const joint = mode === 'joint';
+    model.visible = !joint;
+    perimeter.visible = !joint && !room;
     activeCamera = room ? interior : camera;
     orbit.enabled = !room;
-    grid.visible = !room;
+    grid.visible = !room && !joint;
+    if (!joint) jointView.close();
     ambient.intensity = room ? 1.36 : 1.04;
     key.intensity = room ? 1.15 : 2.42;
     key.castShadow = !!room || !data.overviewScene || mode !== 'plant';
@@ -239,12 +245,18 @@ function createView(gltf, data) {
     renderer.toneMappingExposure = room ? .93 : .87;
     renderer.domElement.classList.toggle('room-view', !!room);
     el('orbit-help').textContent = room ? '组员原相机' : '拖动旋转 · 滚轮缩放';
+    showRoute();
+    if (!room) roomLights(null);
     if (room) {
       room.getWorldPosition(interior.position);
       room.getWorldQuaternion(interior.quaternion);
       interior.fov = room.fov;
       interior.near = room.near;
       interior.far = room.far;
+      if (roomLights(interior)) {
+        ambient.intensity = .99;
+        key.intensity = .93;
+      }
       // The fixtures are part of the room. Light the equipment from below the
       // roof layer, whose opaque panels would otherwise block the browser light.
       const direction = interior.getWorldDirection(new THREE.Vector3());
@@ -254,7 +266,7 @@ function createView(gltf, data) {
       return;
     }
     const current = stationById.get(equipment);
-    const box = mode === 'bay' && bayBoxes.get(station) || bounds;
+    const box = joint ? jointView.open(equipment) : mode === 'bay' && bayBoxes.get(station) || bounds;
     const center = box.getCenter(new THREE.Vector3());
     const close = (mode === 'station' || mode === 'follow') && current;
     if (close) {
@@ -263,7 +275,7 @@ function createView(gltf, data) {
       else if (carried && center.distanceTo(carried) < 8) center.lerp(carried, .52);
       center.y = 1.6;
     }
-    camera.position.copy(center).add(close ? new THREE.Vector3(10, 12, 15) : new THREE.Vector3(151, 199, 113));
+    camera.position.copy(center).add(joint ? new THREE.Vector3(4, 3, 6) : close ? new THREE.Vector3(10, 12, 15) : new THREE.Vector3(151, 199, 113));
     camera.zoom = 1;
     orbit.target.copy(center);
     orbit.update();
@@ -286,7 +298,7 @@ function createView(gltf, data) {
   }
 
   function showRoute() {
-    route.visible = railsVisible && (data.moves[routeIndex]?.path.length ?? 0) > 1;
+    route.visible = mode !== 'joint' && railsVisible && (data.moves[routeIndex]?.path.length ?? 0) > 1;
     el('legend').hidden = !route.visible;
   }
 
@@ -300,10 +312,9 @@ function createView(gltf, data) {
     dirty = true;
   }
 
-  function update(current, equipment, follow) {
-    if (transferAction) {
-      transferAction.paused = false;
-      mixer.setTime(current.time);
+  function update(current, equipment, follow, motion) {
+    if (handoffPlayer) {
+      handoffPlayer.apply(current.time, motion);
       if (mode === 'handoff') key.shadow.needsUpdate = true;
     }
     if (routeIndex !== current.index) {
@@ -317,7 +328,7 @@ function createView(gltf, data) {
       showRoute();
     }
     const path = moveLines[routeIndex];
-    const active = current.moving && path;
+    const active = mode !== 'joint' && current.moving && path;
     if (car) car.frame.visible = Boolean(active);
     if (active) {
       // CurvePath retains the source sampled segments. The browser follows their arclength.
@@ -343,7 +354,7 @@ function createView(gltf, data) {
       label = { name: 'OHT · LOT-01', position: at.clone().add(new THREE.Vector3(0, .65, 0)) };
     } else label = null;
     const slot = stationById.get(equipment);
-    marker.visible = Boolean(slot) && activeCamera === camera;
+    marker.visible = mode !== 'joint' && Boolean(slot) && activeCamera === camera;
     if (slot) {
       marker.position.copy(point(slot.position));
       marker.position.y = .06;
@@ -378,7 +389,7 @@ function createView(gltf, data) {
     }
     dirty = false;
   }
-  return { aim, update, draw, layersVisible, layers, sourceCameras };
+  return { aim, update, draw, layersVisible, layers, sourceCameras, handoffPlayer, jointView };
 }
 
 async function main() {
@@ -392,10 +403,14 @@ async function main() {
   const native = data.transfer;
   const state = { time: 0, bay: orderedBays[0],
     selected: (native && bayMachines.get('A2')?.[0].id) || data.operations[0]?.machine || data.machines[0].id,
-    mode: 'plant', playing: false, carrier: null, outsideRoof: false };
+    mode: 'plant', motion: 'place', playing: false, carrier: null, outsideRoof: false };
+  const stage = el('canvas').parentElement;
+  const renderedImage = el('reference-render');
+  const renderToggle = el('render-toggle');
+  let renderImage;
   const roof = document.querySelector('[data-layer="roof"]');
   const roomKey = (bay, mode) => mode === 'handoff' ? 'B19:handoff' : `${bay}:${mode}`;
-  const sourceTime = frame => (frame - native.first) / native.fps;
+  const sourceTime = view.handoffPlayer?.timeAt;
   const seek = el('seek');
   seek.max = data.end;
   const replayable = !!native || data.moves.length > 0;
@@ -406,15 +421,29 @@ async function main() {
   el('bay-count').textContent = data.bays.length;
   el('rail-count').textContent = data.rails;
   el('port-count').textContent = data.ports;
+  if (data.choices?.length > 1) {
+    const selector = el('layout-select');
+    for (const choice of data.choices) selector.add(new Option(choice.label, choice.filename));
+    selector.value = data.currentPage;
+    selector.onchange = () => window.location.assign(selector.value);
+    el('layout-control').hidden = false;
+  }
   el('recipe').textContent = data.recipe ? `part_1 / ${data.recipe}` : '';
   el('source-note').textContent = data.starter_assets
     ? '厂区布局、围护、厂务及轨道来自 A2 组员的模块化 Blender 场景。机台外形使用该分支公开的示例模型。'
     : '厂区布局及设备来自输入的 Blender 场景。';
   el('replay-note').textContent = native
-    ? `全厂使用组员的原始布局与精模。室内镜头来自 Blender 工程，网页材质与照明采用实时渲染。B19 使用原工程的 ${native.last - native.first + 1} 帧动画，轨段为 ${native.source_rail}。`
+    ? `B19 放盒使用组员原工程的 ${native.last - native.first + 1} 帧动画。取盒按相同轨段和原关节轨迹重新编排，进站和离站均沿原轨向。`
     : replayable ? `回放取北区 part_1 的前四道工序。OHT 沿有向轨道以 ${data.speed} m/s 匀速搬运，装卸各 ${data.handoff} s，吊具动作按示意建模。` : '';
+  if (!native && data.layout_choice?.id.startsWith('smat')) {
+    el('replay-note').textContent = 'B19 专用交接依赖原始机位。切回全厂原始布局可查看放盒和取盒。';
+  }
   for (const id of ['story', 'routes-panel', 'timeline']) el(id).hidden = !replayable;
-  el('replay-mode').textContent = native ? '原始布局' : replayable ? '离线仿真' : '三维查看';
+  const placement = data.layout_choice;
+  el('replay-mode').textContent = placement
+    ? (placement.moved ? `${placement.moved.toLocaleString('zh-CN')} 台换位` : '原始机位')
+    : native ? '原始布局' : replayable ? '离线仿真' : '三维查看';
+  if (placement?.file) el('replay-mode').title = placement.file;
   if (native) {
     el('story').classList.add('native');
     el('story-title').textContent = 'B19 交接流程';
@@ -426,6 +455,8 @@ async function main() {
     el('seek-arrive').textContent = 'FOUP 落座';
     el('speed').replaceChildren(new Option('0.5×', '.5'), new Option('1×', '1'), new Option('2×', '2'));
     el('speed').value = '1';
+    el('motion').replaceChildren(new Option('放盒 · 原动画', 'place'), new Option('取盒 · 关节演示', 'pick'));
+    el('motion-field').hidden = false;
   } else if (replayable) {
     const travelTime = data.moves.reduce((sum, move) => sum + move.finish - move.load, 0);
     const share = (100 * travelTime / data.end).toFixed(1) + '%';
@@ -469,6 +500,7 @@ async function main() {
     el('slot').textContent = `槽位 ${item.slot}`;
     el('group').textContent = item.group;
     el('port').textContent = item.port ?? '—';
+    el('joint-open').hidden = !view.jointView.has(id);
     for (const button of document.querySelectorAll('.bay-row')) {
       const selected = button.dataset.bay === item.bay;
       button.setAttribute('aria-pressed', String(selected));
@@ -490,9 +522,10 @@ async function main() {
   function frame() {
     if (native) {
       const number = Math.min(native.last, Math.floor(native.first + state.time * native.fps + 1e-6));
-      const index = Math.max(0, native.cues.findLastIndex(cue => cue.frame <= number));
+      const cues = view.handoffPlayer.cues(state.motion);
+      const index = Math.max(0, cues.findLastIndex(cue => cue.frame <= number));
       const done = number === native.last;
-      return { index, time: state.time, number, phase: done ? '交接完成' : native.cues[index].label,
+      return { index, time: state.time, number, phase: done ? '交接完成' : cues[index].label,
         phaseType: done ? 'done' : 'handoff' };
     }
     const index = Math.max(0, data.operations.findLastIndex(row => row.start <= state.time));
@@ -515,6 +548,27 @@ async function main() {
     return { index, move, op, moving, phase, phaseType, progress, lower };
   }
 
+  function liveView() {
+    renderedImage.hidden = true;
+    stage.classList.remove('reference');
+    renderToggle.textContent = 'Blender 渲染';
+    renderToggle.setAttribute('aria-pressed', 'false');
+  }
+
+  renderToggle.onclick = () => {
+    if (!renderedImage.hidden) {
+      liveView();
+      return;
+    }
+    state.playing = false;
+    renderedImage.src = renderImage;
+    renderedImage.hidden = false;
+    stage.classList.add('reference');
+    renderToggle.textContent = '返回实时 3D';
+    renderToggle.setAttribute('aria-pressed', 'true');
+    render();
+  };
+
   function lens(mode) {
     const wasInside = roomModes.has(state.mode);
     const isInside = roomModes.has(mode);
@@ -525,19 +579,23 @@ async function main() {
     }
     state.mode = mode;
     view.aim(mode, state.bay, state.selected, state.carrier);
+    liveView();
     for (const button of document.querySelectorAll('[data-view]')) {
       button.setAttribute('aria-pressed', String(button.dataset.view === mode));
     }
     el('bay-tag').hidden = mode === 'plant';
-    el('bay-tag').textContent = mode === 'follow' ? 'OHT 跟车' : `Bay ${state.bay}`;
+    el('bay-tag').textContent = mode === 'joint' ? state.selected : mode === 'follow' ? 'OHT 跟车' : `Bay ${state.bay}`;
+    el('joint-open').setAttribute('aria-pressed', String(mode === 'joint'));
     const preset = el('preset');
     const key = roomKey(state.bay, mode);
     preset.value = [...preset.options].some(option => option.value === key) ? key : '';
+    renderImage = data.renders?.[mode === 'plant' ? 'plant' : key];
+    renderToggle.hidden = !renderImage;
   }
 
   function render() {
     const current = frame();
-    state.carrier = view.update(current, state.selected, state.mode === 'follow');
+    state.carrier = view.update(current, state.selected, state.mode === 'follow', state.motion);
     seek.value = state.time;
     el('clock').textContent = native
       ? `${current.number} / ${native.last} 帧 · ${state.time.toFixed(2)} s`
@@ -575,8 +633,8 @@ async function main() {
 
   function handoff(kind) {
     if (native) {
-      const cue = kind === 'load' ? 'aligned' : 'seated';
-      jump(sourceTime(native.frames[cue]), native.tool, 'handoff');
+      const cue = kind === 'load' ? native.frames.aligned : view.handoffPlayer.transferFrame(state.motion);
+      jump(sourceTime(cue), native.tool, 'handoff');
       return;
     }
     const selected = frame();
@@ -605,10 +663,15 @@ async function main() {
   };
   el('bay').onchange = event => selectBay(event.target.value);
   el('machine').onchange = event => { inspect(event.target.value, true); render(); };
+  el('joint-open').onclick = () => {
+    state.playing = false;
+    lens(state.mode === 'joint' ? 'station' : 'joint');
+    render();
+  };
   const preset = el('preset');
   preset.add(new Option('选择近景', ''));
   for (const [key, label] of roomPresets) {
-    if (view.sourceCameras.has(key)) preset.add(new Option(label, key));
+    if (view.sourceCameras.has(key) && (native || !key.endsWith(':handoff'))) preset.add(new Option(label, key));
   }
   el('preset-field').hidden = preset.options.length < 2;
   preset.onchange = () => {
@@ -637,8 +700,10 @@ async function main() {
     input.onchange = () => view.layersVisible(input.dataset.layer, input.checked);
   }
   for (const button of document.querySelectorAll('[data-handoff]')) button.onclick = () => handoff(button.dataset.handoff);
-  if (native) {
-    native.cues.forEach(({ frame, label }, index) => {
+  function renderNativeCues() {
+    el('operations').replaceChildren();
+    el('timeline-bands').replaceChildren();
+    view.handoffPlayer.cues(state.motion).forEach(({ frame, label }, index) => {
       const li = element('li');
       const button = element('button');
       button.type = 'button';
@@ -651,6 +716,15 @@ async function main() {
       marker.style.left = `${100 * sourceTime(frame) / data.end}%`;
       el('timeline-bands').append(marker);
     });
+  }
+  if (native) {
+    renderNativeCues();
+    el('motion').onchange = event => {
+      state.motion = event.target.value;
+      el('seek-arrive').textContent = state.motion === 'pick' ? '抓取近景' : 'FOUP 落座';
+      renderNativeCues();
+      jump(0, native.tool, 'handoff');
+    };
     const metrics = [
       ['沿轨对位', native.straight_alignment_m],
       ['横向送出', native.lateral_carrier_center_travel_m],
@@ -697,11 +771,13 @@ async function main() {
     const time = Number(seek.value);
     state.time = data.end - time < 1e-6 ? data.end : time;
     state.playing = false;
+    liveView();
     render();
   };
   el('play').onclick = () => {
     if (state.time >= data.end) state.time = 0;
     state.playing = !state.playing;
+    if (state.playing) liveView();
     if (native && state.playing && state.mode !== 'handoff') {
       inspect(native.tool);
       lens('handoff');

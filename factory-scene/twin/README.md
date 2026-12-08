@@ -2,6 +2,37 @@
 
 本目录把组员的模块化 Blender 场景导出为 GLB，用于厂区浏览和搬运回放。打开生成的 HTML 后，点击「全屏」进入汇报视图。左侧 Bay 柱图可定位生产区。
 
+## 布局与搬运工作台
+
+工作台内可切换组员已有的五个布局。SMAT2022 提供原始、PPO 和 LP 启发式，北区提供原始和 PPO。每套方案带对应的厂区、设备分配和验证记录。切换菜单的页面都在工作台目录内，把目录整体复制即可离线使用。
+
+在 `factory-scene/` 中运行。PowerShell 中的 `$blender` 和 `$completeLocal` 分别指向 Blender 5.3 程序和组员的完整本地工程目录。
+
+```powershell
+$cases = 'smat', 'smat-ppo', 'smat-lp', 'north', 'north-ppo'
+foreach ($caseId in $cases) {
+    python twin/build_twin.py --blender $blender --complete-local $completeLocal --showcase $caseId --output "build/twin/cases/$caseId"
+    if ($LASTEXITCODE -ne 0) { throw "构建失败 $caseId" }
+}
+pnpm --dir twin install --frozen-lockfile
+node twin/pack.mjs --workbench build/twin/workbench ($cases | ForEach-Object { "build/twin/cases/$_" })
+```
+
+打开 `build/twin/workbench/A2-布局与搬运工作台.html`。有组员成图的视角可切换「Blender 渲染」。实时视图使用 Three.js 和 WebGL，并取室内镜头周边的原模型灯具做区域补光。Cycles 成图沿用组员的离线渲染。
+
+全厂原始布局的 B19 交接提供「放盒」和「取盒」。放盒沿用原动画，取盒由原车体和关节轨迹重新编排。选择带铰链的刻蚀机或 CMP 后可打开「关节预览」，拖动装载仓盖和维护门的原始转轴。滑杆角度供展示使用。
+
+## 生成新布局
+
+在已有厂区换设备分配时，把 CSV、JSON 或 ZIP 求解结果传给同一入口的 `--layout`，例如以下北区命令。构建会根据目标机位拟合模型，并核查设备、端口与轨道。
+
+```powershell
+python twin/build_twin.py --blender $blender --complete-local $completeLocal --showcase north --layout path/to/result.zip --output build/twin/cases/custom
+node twin/pack.mjs build/twin/cases/custom 自定义布局.html
+```
+
+换厂区几何时用 `--scene`、`--assets` 和可选的 `--layout` 构建。把新的输出目录加到 `pack.mjs --workbench` 参数中即可从工作台选择它。[厂区和求解数据格式](../docs/layout-format.md)
+
 ## SMAT2022 全厂精模版
 
 用组员提供的完整本地工程构建。入参目录包含 `local/showcase/full/SMAT2022_原始布局.blend` 以及对应场景数据、精模目录和 B19 交接校验记录。在 `factory-scene/` 下运行以下命令。
