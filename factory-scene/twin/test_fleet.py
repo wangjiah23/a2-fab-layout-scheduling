@@ -18,8 +18,8 @@ def test_parallel_trips_and_shared_rail():
     ports = {'A1': ('A', 2), 'A2': ('A', 15), 'A3': ('A', 3), 'A4': ('A', 16),
              'B1': ('B', 2), 'B2': ('B', 15)}
     plans = [
-        (source, 'r', [dict(number=1, group=source, machine=source, seconds=seconds),
-                       dict(number=2, group=target, machine=target, seconds=1)], 1)
+        (source, 'r', [dict(number=1, group=source, machines=[source], seconds=seconds),
+                       dict(number=2, group=target, machines=[target], seconds=1)], 1)
         for source, target, seconds in [('A1', 'A2', 2 * RELEASE_S + 1),
                                         ('B1', 'B2', RELEASE_S + 1), ('A3', 'A4', 1)]
     ]
@@ -31,5 +31,16 @@ def test_parallel_trips_and_shared_rail():
     assert data['peak_driving'] == 2
 
 
+def test_available_equivalent_machines_are_used():
+    network = RailNetwork([dict(name='A', bay='A', from_node='A1', to_node='A2', curve=False,
+                                start_m=[0, 0], end_m=[10, 0])])
+    plans = [('part', 'r', [dict(number=1, group='furnace', machines=['F1', 'F2'], seconds=4 * RELEASE_S)], 2)]
+    data = schedule_fleet(network, {'F1': ('A', 2), 'F2': ('A', 3)}, plans, [('A-1', 'A', 0)], 1.5, 8)
+    first, second = (lot['operations'][0] for lot in data['lots'])
+    assert (first['machine'], second['machine']) == ('F1', 'F2')
+    assert second['start'] == RELEASE_S < first['end']
+
+
 if __name__ == '__main__':
     test_parallel_trips_and_shared_rail()
+    test_available_equivalent_machines_are_used()

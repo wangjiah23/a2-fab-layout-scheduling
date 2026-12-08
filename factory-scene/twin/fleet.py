@@ -96,9 +96,8 @@ def schedule_fleet(network, ports, plans, vehicles, speed, handoff):
               for part, recipe, plan, count in plans if i < count]
     lots = [dict(id=f'LOT-{i + 1:02}', part=part, recipe=recipe, release=i * RELEASE_S, operations=[])
             for i, (part, recipe, _) in enumerate(demand)]
-    pending = [(lot['release'], i, 0, False) for i, lot in enumerate(lots)]
+    pending = [(lot['release'], i, -1) for i, lot in enumerate(lots)]
     heapify(pending)
-    machines = defaultdict(float)
     reservations = defaultdict(list)
     moves = []
     paths, points = [], []
@@ -132,31 +131,49 @@ def schedule_fleet(network, ports, plans, vehicles, speed, handoff):
         paths.append(indices)
         return index
 
-    while pending:
-        time, lot_index, step_index, request = heappop(pending)
-        lot = lots[lot_index]
+    def machine_start(device, arrival, seconds):
+        return first_available(arrival, [(('machine', device), 0.0, seconds)], reservations)
+
+    def book_step(lot_index, step_index, device, arrival):
         plan = demand[lot_index][2]
         step = plan[step_index]
-        device = step['machine']
-        if not request:
-            start = max(time, machines[device])
-            end = start + step['seconds']
-            machines[device] = end
-            lot['operations'].append(dict(number=step['number'], group=step['group'], machine=device,
-                                          arrival=time, start=start, end=end))
-            if step_index + 1 < len(plan):
-                heappush(pending, (end, lot_index, step_index, True))
+        start = machine_start(device, arrival, step['seconds'])
+        end = start + step['seconds']
+        insort(reservations[('machine', device)], (start, end))
+        lots[lot_index]['operations'].append(dict(number=step['number'], group=step['group'], machine=device,
+                                                 arrival=arrival, start=start, end=end))
+        if step_index + 1 < len(plan):
+            heappush(pending, (end, lot_index, step_index))
+
+    while pending:
+        time, lot_index, previous_index = heappop(pending)
+        lot = lots[lot_index]
+        step_index = previous_index + 1
+        step = demand[lot_index][2][step_index]
+        seconds = step['seconds']
+        if previous_index < 0:
+            device = min(step['machines'], key=lambda name: (machine_start(name, time, seconds), name))
+            book_step(lot_index, step_index, device, time)
             continue
 
-        target = plan[step_index + 1]['machine']
-        if target == device:
-            heappush(pending, (time, lot_index, step_index + 1, False))
-            continue
-        source_port, target_port = ports[device], ports[target]
+        device = lot['operations'][-1]['machine']
+        source_port = ports[device]
         pickup, vehicle = min((max(time, available) + pickup_distance(position, source_port) / speed, vehicle)
                               for vehicle, (available, position) in cars.items())
-        if pickup == inf:
-            raise ValueError(f'No OHT can serve {device} → {target}')
+        choices = []
+        for target in step['machines']:
+            distance = pickup_distance(source_port, ports[target]) if target != device else 0.0
+            arrival = pickup + 2 * handoff + distance / speed if target != device else time
+            if arrival < inf:
+                choices.append((machine_start(target, arrival, seconds), distance, target))
+        if not choices:
+            raise ValueError(f'No reachable machine for {step["group"]} from {device}')
+        _, _, target = min(choices)
+        if target == device:
+            book_step(lot_index, step_index, device, time)
+            continue
+
+        target_port = ports[target]
         available, position = cars[vehicle]
         empty, loaded, offsets = journey(position, source_port, target_port)
         load, depart, arrive, finish, intervals = offsets
@@ -165,12 +182,12 @@ def schedule_fleet(network, ports, plans, vehicles, speed, handoff):
         for resource, start, end in intervals:
             insort(reservations[resource], (dispatch + start, dispatch + end))
         cars[vehicle] = delivered, target_port
-        moves.append(dict(lot=lot['id'], vehicle=vehicle, operation=step_index, source=device, target=target,
+        moves.append(dict(lot=lot['id'], vehicle=vehicle, operation=previous_index, source=device, target=target,
                           request=time, dispatch=dispatch, load=dispatch + load, depart=dispatch + depart,
                           arrive=dispatch + arrive, finish=delivered, distance=(arrive - depart) * speed,
                           empty_path=encode_path(position, source_port, empty),
                           path=encode_path(source_port, target_port, loaded)))
-        heappush(pending, (delivered, lot_index, step_index + 1, False))
+        book_step(lot_index, step_index, target, delivered)
 
     moves.sort(key=lambda move: (move['dispatch'], move['vehicle']))
     time, peak = preview_window(moves)

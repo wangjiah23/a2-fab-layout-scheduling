@@ -167,8 +167,17 @@ def transport_replay(scene_path, layout, recipe, operations, *, batches=(), vehi
                 bays=sorted({slot['bay'] for slot in slots}), rails=len(network.points), ports=len(ports),
                 recipe=recipe, speed=SPEED, handoff=HANDOFF_S)
     if batches:
-        plans = [(part, route, assign_machines(network, candidates, physical_ports, rows), count)
-                 for part, route, rows, count in batches if count > 0]
+        plans = []
+        for part, route, rows, count in batches:
+            if count <= 0:
+                continue
+            steps = []
+            for number, _, group, minutes, *_ in rows:
+                devices = sorted(candidates[group.casefold()])
+                if not devices:
+                    raise ValueError(f'No equipment with a rail port for process {group}')
+                steps.append(dict(number=number, group=group, machines=devices, seconds=float(minutes) * 60))
+            plans.append((part, route, steps, count))
         data.update(schedule_fleet(network, physical_ports, plans, vehicles, SPEED, HANDOFF_S))
         data['operations'] = data['lots'][0]['operations']
         return data
