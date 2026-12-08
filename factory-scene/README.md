@@ -2,6 +2,8 @@
 
 根据厂房数据和设备分配表，在 Blender 中生成可编辑的工业场景。示范包括 SMAT2022 的 40 个生产 Bay 和 233 台北区的 7 个 Bay。厂务架构随几何和工艺用途生成，B19 另保留精建的交接演示。
 
+**[数字孪生资源下载](twin/RESOURCES.md)** 提供五套布局的离线工作台、可编辑工程、调度数据和构建包。
+
 [查看制作过程](制作过程.html) · [打开全厂布局对照](local/showcase/full/全厂布局预览.html) · [查看逐 Bay 净空](local/showcase/full/厂务模块与净空.html) · [查看实拍参考](local/references/index.html)
 
 ## 目录

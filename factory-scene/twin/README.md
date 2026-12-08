@@ -2,6 +2,8 @@
 
 本目录把组员的模块化 Blender 场景导出为 GLB，用于厂区浏览和搬运回放。打开生成的 HTML 后，点击「全屏」进入汇报视图。左侧 Bay 柱图可定位生产区。
 
+**[数字孪生资源下载](RESOURCES.md)** 包含顺序派工和联合派工工作台、完整构建输入、GLB、两套回放数据及实验结果。
+
 ## 下载模型
 
 [`models/`](models/) 提供 OHT 小车、直轨、300 mm FOUP、装载口、刻蚀机和 CMP 六组独立模型。每组都有可编辑的 Blender 工程和自带材质的 GLB。使用 [`asset_catalog.json`](models/asset_catalog.json) 查看尺寸、定位锚点和来源，也可把该文件传给渲染脚本的 `--assets`，搭配引用这些模型的场景数据。

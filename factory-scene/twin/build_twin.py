@@ -81,8 +81,9 @@ def sample_recipe(factory):
     return recipe, operations
 
 
-def smat_batches():
-    raw = subprocess.check_output(['git', 'show', f'{SMAT_E1_REV}:{SMAT_E1_OPERATIONS}'], cwd=ROOT)
+def smat_batches(operation_flow=None):
+    raw = (operation_flow.read_bytes() if operation_flow and operation_flow.is_file()
+           else subprocess.check_output(['git', 'show', f'{SMAT_E1_REV}:{SMAT_E1_OPERATIONS}'], cwd=ROOT))
     products = {}
     for row in csv.DictReader(io.StringIO(raw.decode('utf-8-sig'))):
         operations, flow = products.setdefault((row['part'], row['route']), ({}, {}))
@@ -125,8 +126,9 @@ def smat_vehicles(workbook):
 
 def showcase_replay(source, layout, local, is_full, *, dispatch_policy='nearest'):
     if is_full:
-        batches = smat_batches()
-        vehicles = smat_vehicles(local / 'source-data/smat2022/LVHM_E.xlsx')
+        source_data = local / 'source-data/smat2022'
+        batches = smat_batches(source_data / 'e1_operation_flow.csv')
+        vehicles = smat_vehicles(source_data / 'LVHM_E.xlsx')
     else:
         with ZipFile(local / 'source-data/north-cell/factory.zip') as bundle:
             factory = json.loads(bundle.read('north-cell/factory.json'))

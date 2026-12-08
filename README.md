@@ -2,6 +2,8 @@
 
 本仓库用于 A2 组课程设计，汇总半导体工厂设备布局与物料搬运调度的模型、代码和实验。项目包括线性规划（LP）＋启发式与强化学习（RL）两条技术路线。
 
+**[数字孪生资源下载](factory-scene/twin/RESOURCES.md)** 汇总离线工作台、Blender 工程、GLB、调度数据、算例结果和构建说明。[GitHub Release](https://github.com/wangjiah23/a2-fab-layout-scheduling/releases/tag/a2-digital-twin-v1)
+
 ## 项目结构
 
 | 目录 | 内容 |
