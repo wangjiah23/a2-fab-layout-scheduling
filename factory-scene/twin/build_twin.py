@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 HERE = Path(__file__).resolve().parent
@@ -79,19 +80,62 @@ def sample_recipe(factory):
     return recipe, operations
 
 
-def smat_recipe():
+def smat_batches():
     raw = subprocess.check_output(['git', 'show', f'{SMAT_E1_REV}:{SMAT_E1_OPERATIONS}'], cwd=ROOT)
-    operations = {}
+    products = {}
     for row in csv.DictReader(io.StringIO(raw.decode('utf-8-sig'))):
-        if (row['part'], row['route']) != ('part_1', 'r_1'):
-            continue
+        operations, flow = products.setdefault((row['part'], row['route']), ({}, {}))
         step = int(row['step'])
         operation = (step, 'process', row['stnfam'], float(row['tau_per_lot_min']))
         if operations.setdefault(step, operation) != operation:
-            raise ValueError(f'Inconsistent processing data for r_1 step {step}')
-    if not operations:
-        raise ValueError('No E1 processing data for part_1 / r_1')
-    return 'r_1', [operations[step] for step in sorted(operations)]
+            raise ValueError(f'Inconsistent processing data for {row["route"]} step {step}')
+        flow[step] = flow.get(step, 0.0) + float(row['flow_lots'])
+    if not products:
+        raise ValueError('Missing E1 processing data')
+    return [(part, route, [steps[i] for i in sorted(steps)], round(flow[min(steps)]))
+            for (part, route), (steps, flow) in products.items()]
+
+
+def smat_vehicles(workbook):
+    ns = {'x': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main',
+          'r': 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'}
+    with ZipFile(workbook) as archive:
+        sheets = ET.fromstring(archive.read('xl/workbook.xml')).find('x:sheets', ns)
+        sheet = next(sheet for sheet in sheets if sheet.get('name') == 'Vehicle')
+        relationship = sheet.get(f'{{{ns["r"]}}}id')
+        rels = ET.fromstring(archive.read('xl/_rels/workbook.xml.rels'))
+        target = next(rel.get('Target') for rel in rels if rel.get('Id') == relationship)
+        name = target[1:] if target.startswith('/') else f'xl/{target}'
+        rows = ET.fromstring(archive.read(name)).find('x:sheetData', ns)
+        strings = [''.join(item.itertext()) for item in ET.fromstring(archive.read('xl/sharedStrings.xml'))]
+    def values(row):
+        for cell in row:
+            value = cell.findtext('x:v', namespaces=ns)
+            yield strings[int(value)] if cell.get('t') == 's' else value
+    header, *records = rows
+    columns = list(values(header))
+    vehicles = []
+    for record in records:
+        row = dict(zip(columns, values(record), strict=True))
+        name = row['NAME'].replace('SMT_oht_', 'OHT-')
+        vehicles.append((name, row['RAILLINE_NAME'], float(row['DISTANCE']) / 1000))
+    return vehicles
+
+
+def showcase_replay(source, layout, local, is_full):
+    if is_full:
+        batches = smat_batches()
+        vehicles = smat_vehicles(local / 'source-data/smat2022/LVHM_E.xlsx')
+    else:
+        with ZipFile(local / 'source-data/north-cell/factory.zip') as bundle:
+            factory = json.loads(bundle.read('north-cell/factory.json'))
+        batches = [(row['part'], row['route'], [step for step in factory['routes'][row['route']] if step[1] == 'process'],
+                    round(row['demand_lots']))
+                   for row in factory['scene']['demands']]
+        rails = read_json(source)['rails']
+        fleet_size = 24
+        vehicles = [(f'OHT-{i + 1:02}', rails[i * len(rails) // fleet_size]['name'], 0.0) for i in range(fleet_size)]
+    return transport_replay(source, layout, batches[0][1], [], batches=batches, vehicles=vehicles)
 
 
 def assemble(runtime, output, source, assets, layout, b19_reference, blend):
@@ -164,12 +208,7 @@ def full_twin(local, output, runtime, key, override=None):
     info = export_detailed(runtime, output, blend)
     report = info['report']
     title = 'SMAT2022 全厂' if is_full else '北区试验厂'
-    if is_full:
-        recipe, operations = smat_recipe()
-    else:
-        with ZipFile(local / 'source-data/north-cell/factory.zip') as bundle:
-            recipe, operations = sample_recipe(json.loads(bundle.read('north-cell/factory.json')))
-    metadata = transport_replay(source, layout, recipe, operations)
+    metadata = showcase_replay(source, layout, local, is_full)
     if is_full:
         metadata['recipe_source'] = 'A2 E1'
     metadata.update(title=title, cameras=info['cameras'], overviewScene=info['overviewScene'],

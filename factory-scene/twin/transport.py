@@ -1,9 +1,10 @@
-"""Single-lot replay over the same sampled centerlines used by the Blender rails."""
+"""Plan batch replays over the same sampled centerlines used by the Blender rails."""
 
 import math
 from collections import defaultdict
 from heapq import heappop, heappush
 
+from fleet import schedule_fleet
 from full_track import build_rail_batches
 from scene_data import rail_geometry, read_json
 from solver_layout import read_assignment
@@ -91,30 +92,58 @@ class RailNetwork:
         middle = distances.get(self.links[end][0], math.inf)
         return self.lengths[start][-1] - a + middle + b
 
-    def between(self, source, target):
+    def spans(self, source, target):
         start, a = source
         end, b = target
-        distance = self.distance(source, target)
-        if not math.isfinite(distance):
-            return None
         if start == end and a <= b:
-            points = self.section(start, a, b)
-        else:
-            start_node, node = self.links[start][1], self.links[end][0]
-            _, parents = self.routes_from(start_node)
-            links = []
-            while node != start_node:
-                node, name = parents[node]
-                links.append(name)
-            finish = self.lengths[start][-1]
-            points = self.section(start, a, finish)
-            for link in reversed(links):
-                points.extend(self.points[link][1:])
-            points.extend(self.section(end, 0.0, b)[1:])
-        return distance, [gltf_point(x, y, RAIL_Z) for i, (x, y) in enumerate(points) if i == 0 or points[i - 1] != points[i]]
+            return [(start, a, b)]
+        start_node, node = self.links[start][1], self.links[end][0]
+        distances, parents = self.routes_from(start_node)
+        if node not in distances:
+            return None
+        links = []
+        while node != start_node:
+            node, name = parents[node]
+            links.append((name, 0.0, self.lengths[name][-1]))
+        return [(start, a, self.lengths[start][-1]), *reversed(links), (end, 0.0, b)]
+
+    def render_path(self, spans):
+        points = []
+        for name, start, end in spans:
+            section = self.section(name, start, end)
+            points.extend(section[1:] if points else section)
+        return [gltf_point(x, y, RAIL_Z) for i, (x, y) in enumerate(points) if i == 0 or points[i - 1] != points[i]]
+
+    def between(self, source, target):
+        spans = self.spans(source, target)
+        return (self.distance(source, target), self.render_path(spans)) if spans is not None else None
 
 
-def transport_replay(scene_path, layout, recipe, operations):
+def assign_machines(network, candidates, ports, operations):
+    first_group = operations[0][2]
+    possible = {device: (0.0, [device]) for device in candidates[first_group.casefold()]}
+    if not possible:
+        raise ValueError(f'No equipment with a rail port for process {first_group}')
+    for operation in operations[1:]:
+        reachable = {}
+        for target in candidates[operation[2].casefold()]:
+            choices = []
+            for source, (cost, chain) in possible.items():
+                distance = network.distance(ports[source], ports[target])
+                if math.isfinite(distance):
+                    choices.append((cost + distance, chain))
+            if choices:
+                cost, chain = min(choices)
+                reachable[target] = cost, chain + [target]
+        if not reachable:
+            raise ValueError(f'No directed port path to process {operation[2]}')
+        possible = reachable
+    _, chain = min(possible.values())
+    return [dict(number=row[0], group=row[2], machine=device, seconds=float(row[3]) * 60)
+            for row, device in zip(operations, chain, strict=True)]
+
+
+def transport_replay(scene_path, layout, recipe, operations, *, batches=(), vehicles=()):
     scene = read_json(scene_path)
     slots = scene['placements']
     fitted = read_assignment(layout, slots)
@@ -130,38 +159,31 @@ def transport_replay(scene_path, layout, recipe, operations):
         x, y, z = slot['origin_m']
         machines.append(dict(id=equipment, group=machine['tool_group'], bay=slot['bay'], slot=slot['slot_id'],
                              position=gltf_point(x, y, z), port=port_id))
-        if operations and port_id in ports:
+        if (operations or batches) and port_id in ports:
             physical_ports[equipment] = network.port(ports[port_id])
             candidates[machine['tool_group'].casefold()].append(equipment)
+
+    data = dict(title=scene.get('title') or scene['factory'], factory=scene['factory'], machines=machines,
+                bays=sorted({slot['bay'] for slot in slots}), rails=len(network.points), ports=len(ports),
+                recipe=recipe, speed=SPEED, handoff=HANDOFF_S)
+    if batches:
+        plans = [(part, route, assign_machines(network, candidates, physical_ports, rows), count)
+                 for part, route, rows, count in batches if count > 0]
+        data.update(schedule_fleet(network, physical_ports, plans, vehicles, SPEED, HANDOFF_S))
+        data['operations'] = data['lots'][0]['operations']
+        return data
 
     steps, moves = [], []
     now = 0.0
     if operations:
-        first_group = operations[0][2]
-        possible = {device: (0.0, [device]) for device in candidates[first_group.casefold()]}
-        if not possible:
-            raise ValueError(f'No equipment with a rail port for process {first_group}')
-        for operation in operations[1:]:
-            reachable = {}
-            for target in candidates[operation[2].casefold()]:
-                choices = []
-                for source, (cost, chain) in possible.items():
-                    distance = network.distance(physical_ports[source], physical_ports[target])
-                    if math.isfinite(distance):
-                        choices.append((cost + distance, chain))
-                if choices:
-                    cost, chain = min(choices)
-                    reachable[target] = cost, chain + [target]
-            if not reachable:
-                raise ValueError(f'No directed port path to process {operation[2]}')
-            possible = reachable
-        _, chain = min(possible.values())
-        for i, (row, equipment) in enumerate(zip(operations, chain, strict=True)):
-            end = now + float(row[3]) * 60
-            steps.append(dict(number=row[0], group=row[2], machine=equipment, start=now, end=end))
+        plan = assign_machines(network, candidates, physical_ports, operations)
+        for i, step in enumerate(plan):
+            equipment = step['machine']
+            end = now + step['seconds']
+            steps.append(dict(number=step['number'], group=step['group'], machine=equipment, start=now, end=end))
             now = end
-            if i + 1 < len(chain) and equipment != chain[i + 1]:
-                target = chain[i + 1]
+            if i + 1 < len(plan) and equipment != plan[i + 1]['machine']:
+                target = plan[i + 1]['machine']
                 distance, path = network.between(physical_ports[equipment], physical_ports[target])
                 depart = now + HANDOFF_S
                 arrive = depart + distance / SPEED
@@ -169,6 +191,4 @@ def transport_replay(scene_path, layout, recipe, operations):
                                   arrive=arrive, finish=arrive + HANDOFF_S, distance=distance, path=path))
                 now = moves[-1]['finish']
 
-    return dict(title=scene.get('title') or scene['factory'], factory=scene['factory'], machines=machines,
-                bays=sorted({slot['bay'] for slot in slots}), rails=len(network.points), ports=len(ports),
-                recipe=recipe, operations=steps, moves=moves, end=now, speed=SPEED, handoff=HANDOFF_S)
+    return dict(data, operations=steps, moves=moves, end=now)

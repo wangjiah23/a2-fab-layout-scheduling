@@ -11,10 +11,10 @@ import { createHandoff } from './handoff.js';
 import { jointInspection } from './joint_view.js';
 import { roomLighting } from './room_lights.js';
 import { viewportZoom } from './viewport_zoom.js';
+import { createReplay } from './replay.js';
 
 const el = id => document.getElementById(id);
 const point = coords => new THREE.Vector3(...coords);
-const duration = (now, start, end) => end > start ? THREE.MathUtils.clamp((now - start) / (end - start), 0, 1) : 1;
 const clock = value => {
   const seconds = Math.floor(value);
   return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
@@ -74,7 +74,36 @@ function carrier(scene) {
   return { frame, cargo, straps };
 }
 
-function createView(gltf, data, onZoomChange) {
+function moveCarrier(car, task, replay) {
+  if (car.trip !== task.index || car.empty !== task.empty) {
+    car.trip = task.index;
+    car.empty = task.empty;
+    const points = replay.points(task.move, task.empty);
+    car.first = point(points[0]);
+    const line = new THREE.CurvePath();
+    for (let i = 1; i < points.length; i++) line.add(new THREE.LineCurve3(point(points[i - 1]), point(points[i])));
+    car.line = line;
+  }
+  const path = car.line;
+  const at = path.curves.length ? path.getPoint(task.progress) : car.first;
+  if (path.curves.length) {
+    const direction = path.getPoint(Math.min(1, task.progress + .001)).sub(path.getPoint(Math.max(0, task.progress - .001)));
+    car.frame.rotation.y = -Math.atan2(direction.z, direction.x);
+  }
+  car.frame.position.copy(at);
+  car.frame.position.y -= .29;
+  car.cargo.visible = !task.empty;
+  const depth = -.64 - 1.13 * task.lower;
+  car.cargo.position.y = depth;
+  for (const strap of car.straps) {
+    strap.visible = !task.empty;
+    strap.scale.y = -.21 - (depth + .23);
+    strap.position.y = -.21 - strap.scale.y / 2;
+  }
+  return at;
+}
+
+function createView(gltf, data, replay, onZoomChange) {
   const model = gltf.scene;
   const sourceCameras = new Map();
   const assetsByDevice = new Map();
@@ -182,7 +211,42 @@ function createView(gltf, data, onZoomChange) {
   const perimeter = new THREE.LineLoop(border, new THREE.LineBasicMaterial({ color: 0x509abf }));
   scene.add(perimeter);
 
-  const car = data.moves.length ? carrier(scene) : null;
+  const colors = ['#70dff2', '#ffc174', '#a5edba', '#d4b2ff'];
+  const vehicleColors = new Map(replay.vehicles.map((id, index) => [id, colors[index % colors.length]]));
+  const cars = new Map(), availableCars = [];
+  const parkedCars = data.vehicle_starts ? new THREE.InstancedMesh(rounded,
+    new THREE.MeshStandardMaterial({ color: 0x657c90, roughness: .47 }), replay.vehicles.length) : null;
+  const parkingTransform = new THREE.Object3D();
+  parkingTransform.scale.set(.99, .3, .58);
+  if (parkedCars) {
+    parkedCars.frustumCulled = false;
+    scene.add(parkedCars);
+  }
+  function showCarrier(vehicle) {
+    if (cars.has(vehicle)) return cars.get(vehicle);
+    const car = availableCars.pop() ?? createCarrier();
+    if (car.button) {
+      car.button.dataset.vehicle = vehicle;
+      car.button.textContent = vehicle;
+      car.button.style.setProperty('--vehicle-color', vehicleColors.get(vehicle));
+    }
+    cars.set(vehicle, car);
+    return car;
+  }
+
+  function createCarrier() {
+    const car = carrier(scene);
+    if (data.fleet) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'model-label vehicle-label';
+      button.hidden = true;
+      el('vehicle-labels').append(button);
+      car.button = button;
+      car.position = new THREE.Vector3();
+    }
+    return car;
+  }
   const route = new Line2(new LineGeometry(), new LineMaterial({
     color: 0x64e6ff, linewidth: 2.5, toneMapped: false, depthWrite: false,
   }));
@@ -194,7 +258,7 @@ function createView(gltf, data, onZoomChange) {
 
   const cameraProjection = new THREE.Vector3();
   const fit = new THREE.Vector3(12, 12);
-  let dirty = true, routeIndex = -1, label = null, mode = 'plant', railsVisible = true;
+  let dirty = true, routeIndex = -1, routeEmpty = false, routePoints = [], label = null, mode = 'plant', railsVisible = true;
   let fullFactoryDetail = false;
   const jointView = jointInspection(scene, overview, assetsByDevice, el('joint-controls'), () => {
     key.shadow.needsUpdate = true;
@@ -216,12 +280,6 @@ function createView(gltf, data, onZoomChange) {
     const position = bayBoxes.get(bay).getCenter(new THREE.Vector3());
     position.y = 5.9;
     return { button, position };
-  });
-  const moveLines = data.moves.map(move => {
-    const coords = move.path.map(point);
-    const line = new THREE.CurvePath();
-    for (let i = 1; i < coords.length; i++) line.add(new THREE.LineCurve3(coords[i - 1], coords[i]));
-    return line;
   });
   function resize() {
     const width = host.clientWidth, tall = host.clientHeight;
@@ -332,7 +390,7 @@ function createView(gltf, data, onZoomChange) {
   }
 
   function showRoute() {
-    route.visible = mode !== 'joint' && railsVisible && (data.moves[routeIndex]?.path.length ?? 0) > 1;
+    route.visible = mode !== 'joint' && railsVisible && routePoints.length > 1;
     el('legend').hidden = !route.visible;
   }
 
@@ -351,7 +409,7 @@ function createView(gltf, data, onZoomChange) {
     dirty = true;
   }
 
-  function update(current, equipment, follow, motion) {
+  function update(current, equipment, following, motion) {
     if (handoffPlayer) {
       handoffPlayer.setVisible(Boolean(current.handoff));
       if (current.handoff) {
@@ -359,46 +417,68 @@ function createView(gltf, data, onZoomChange) {
         if (mode === 'handoff') key.shadow.needsUpdate = true;
       }
     }
-    const moveIndex = current.moveIndex ?? -1;
-    if (routeIndex !== moveIndex) {
+    const active = mode !== 'joint' ? current.active ?? [] : [];
+    if (parkedCars) {
+      parkedCars.visible = Boolean(current.parked) && mode !== 'joint';
+      if (parkedCars.visible) {
+        parkedCars.count = current.parked.length;
+        current.parked.forEach(({ position, heading }, i) => {
+          parkingTransform.position.set(position[0], position[1] - .29, position[2]);
+          parkingTransform.rotation.y = heading ?? 0;
+          parkingTransform.updateMatrix();
+          parkedCars.setMatrixAt(i, parkingTransform.matrix);
+        });
+        parkedCars.instanceMatrix.needsUpdate = true;
+      }
+    }
+    const tracked = active.find(task => task.vehicle === following);
+    const focus = tracked ?? current.task;
+    const moveIndex = focus?.index ?? current.trip?.index ?? -1;
+    const empty = Boolean(focus?.empty);
+    if (routeIndex !== moveIndex || routeEmpty !== empty) {
       routeIndex = moveIndex;
-      const points = data.moves[routeIndex]?.path;
-      if (points?.length > 1) {
+      routeEmpty = empty;
+      routePoints = routeIndex < 0 ? [] : replay.points(data.moves[routeIndex], empty);
+      if (routePoints.length > 1) {
         // The source rail profile extends 0.113 m above its centreline.
         route.geometry.dispose();
-        route.geometry = new LineGeometry().setPositions(points.flatMap(([x, y, z]) => [x, y + .16, z]));
+        route.geometry = new LineGeometry().setPositions(routePoints.flatMap(([x, y, z]) => [x, y + .16, z]));
       }
       showRoute();
     }
-    const path = moveLines[routeIndex];
-    const active = mode !== 'joint' && current.moving && path;
-    if (car) car.frame.visible = Boolean(active);
-    if (active) {
-      // CurvePath retains the source sampled segments. The browser follows their arclength.
-      const at = path.curves.length ? path.getPoint(current.progress) : point(current.move.path[0]);
-      if (path.curves.length) {
-        const direction = path.getPoint(Math.min(1, current.progress + .001)).sub(path.getPoint(Math.max(0, current.progress - .001)));
-        car.frame.rotation.y = -Math.atan2(direction.z, direction.x);
-      }
-      car.frame.position.copy(at);
-      car.frame.position.y -= .29;
-      const depth = -.64 - 1.13 * current.lower;
-      car.cargo.position.y = depth;
-      for (const strap of car.straps) {
-        strap.scale.y = -.21 - (depth + .23);
-        strap.position.y = -.21 - strap.scale.y / 2;
-      }
-      if (follow) {
+    label = null;
+    const visibleVehicles = new Set(active.map(task => task.vehicle));
+    for (const [vehicle, car] of cars) {
+      if (visibleVehicles.has(vehicle)) continue;
+      car.frame.visible = false;
+      if (car.button) car.button.hidden = true;
+      availableCars.push(car);
+      cars.delete(vehicle);
+    }
+    for (const task of active) {
+      const { vehicle } = task;
+      const car = showCarrier(vehicle);
+      car.frame.visible = true;
+      const at = moveCarrier(car, task, replay);
+      if (vehicle === following) {
         const center = new THREE.Vector3(at.x, orbit.target.y, at.z);
         camera.position.add(center.clone().sub(orbit.target));
         orbit.target.copy(center);
         if (center.distanceToSquared(key.target.position) > 9) focusLight(center);
       }
-      label = { name: 'OHT · LOT-01', position: at.clone().add(new THREE.Vector3(0, .65, 0)) };
-    } else {
+      if (car.button) {
+        car.position.copy(at).y += .65;
+        car.button.title = `${task.move.lot} · ${task.phase} · 点击跟车`;
+        car.button.setAttribute('aria-pressed', String(vehicle === following));
+        car.button.dataset.driving = String(task.driving);
+      } else {
+        label = { name: 'OHT · LOT-01', position: at.clone().add(new THREE.Vector3(0, .65, 0)) };
+      }
+    }
+    if (!label && !focus && !following) {
       const processing = current.phaseType === 'process' && stationById.get(current.op?.machine);
       label = processing && mode !== 'joint' && activeCamera === camera
-        ? { name: `LOT-01 · ${processing.id}`, position: point(processing.position).add(new THREE.Vector3(0, 3.2, 0)) }
+        ? { name: `${current.lot.id} · ${processing.id}`, position: point(processing.position).add(new THREE.Vector3(0, 3.2, 0)) }
         : null;
     }
     const slot = stationById.get(equipment);
@@ -408,12 +488,12 @@ function createView(gltf, data, onZoomChange) {
       marker.position.y = .06;
     }
     dirty = true;
-    return active ? car.frame.position.clone() : null;
+    return mode !== 'joint' && focus ? cars.get(focus.vehicle).frame.position.clone() : null;
   }
 
-  function pin(node, position) {
+  function pin(node, position, xLimit = .89, yLimit = .84) {
     cameraProjection.copy(position).project(activeCamera);
-    node.hidden = Math.abs(cameraProjection.x) > .89 || Math.abs(cameraProjection.y) > .84;
+    node.hidden = Math.abs(cameraProjection.x) > xLimit || Math.abs(cameraProjection.y) > yLimit || Math.abs(cameraProjection.z) > 1;
     if (!node.hidden) {
       node.style.left = `${50 + 50 * cameraProjection.x}%`;
       node.style.top = `${50 - 50 * cameraProjection.y}%`;
@@ -437,6 +517,11 @@ function createView(gltf, data, onZoomChange) {
       if (mode === 'plant' && host.clientWidth > 510) pin(button, position);
       else button.hidden = true;
     }
+    for (const { button, frame, position } of cars.values()) {
+      if (!button) continue;
+      if (frame.visible) pin(button, position, .97, .92);
+      else button.hidden = true;
+    }
     dirty = false;
   }
   return { aim, update, draw, layersVisible, layers, sourceCameras, handoffPlayer, jointView, setFullFactoryDetail,
@@ -446,25 +531,29 @@ function createView(gltf, data, onZoomChange) {
 async function main() {
   const [bytes, metadata] = await Promise.all([expand('model'), expand('data')]);
   const data = JSON.parse(new TextDecoder().decode(metadata));
+  const replay = createReplay(data);
   const gltf = await new GLTFLoader().parseAsync(bytes, '');
-  const view = createView(gltf, data, syncZoom);
+  const view = createView(gltf, data, replay, syncZoom);
   const equipment = new Map(data.machines.map(row => [row.id, row]));
   const orderedBays = [...data.bays].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
   const bayMachines = new Map(orderedBays.map(bay => [bay, data.machines.filter(row => row.bay === bay)]));
   const native = data.transfer;
   const hasBatch = data.operations.length > 0;
+  const hasFleet = Boolean(data.fleet);
   const fullBatch = data.recipe_source === 'A2 E1';
   const firstMove = data.moves[0];
-  const batchTime = firstMove && !fullBatch ? firstMove.depart + .36 * (firstMove.arrive - firstMove.depart) : 0;
+  const batchTime = data.preview_time ?? (firstMove && !fullBatch ? firstMove.depart + .36 * (firstMove.arrive - firstMove.depart) : 0);
+  const previewTasks = replay.vehiclesAt(batchTime);
+  const previewTask = previewTasks.find(task => task.driving && !task.empty) ?? previewTasks[0];
+  const previewLot = previewTask?.move.lot ?? replay.lots[0].id;
   const playback = {
     batch: { time: batchTime, end: data.end, speed: '4' },
     b19: native && { time: 0, end: (native.last - native.first) / native.fps, speed: '1' },
   };
   const initialRun = native && !hasBatch ? 'b19' : 'batch';
-  const state = { time: playback[initialRun].time, run: initialRun, bay: orderedBays[0],
-    selected: data.operations[0]?.machine || (native && bayMachines.get('A2')?.[0]?.id) || data.machines[0].id,
+  const state = { time: playback[initialRun].time, run: initialRun, bay: orderedBays[0], lot: previewLot, vehicle: null,
+    selected: previewTask?.move.source || data.operations[0]?.machine || (native && bayMachines.get('A2')?.[0]?.id) || data.machines[0].id,
     mode: 'plant', motion: 'place', playing: false, carrier: null, outsideRoof: false };
-  const moveByOperation = new Map(data.moves.map((move, index) => [move.operation ?? index, index]));
   const isHandoff = () => state.run === 'b19';
   const replayEnd = () => playback[state.run].end;
   const stage = el('canvas').parentElement;
@@ -506,6 +595,7 @@ async function main() {
   const sourceTime = view.handoffPlayer?.timeAt;
   const seek = el('seek');
   const runSelect = el('run');
+  const batchSelect = el('batch');
   const speed = el('speed');
   const speeds = { batch: [...speed.options], b19: [new Option('0.5×', '.5'), new Option('1×', '1'), new Option('2×', '2')] };
   const operationsList = el('operations');
@@ -513,7 +603,8 @@ async function main() {
   const bands = el('timeline-bands');
   const skipProcessing = el('skip-processing');
   const followButton = document.querySelector('[data-view="follow"]');
-  let opButtons = [], routeButtons = [];
+  let opButtons = [];
+  const routeButtons = new Map();
   let activeOpButton, activeRouteButton;
   const replayable = !!native || hasBatch;
   document.title = `A2 · ${data.title}数字孪生`;
@@ -544,11 +635,13 @@ async function main() {
     el('run-field').hidden = false;
     runSelect.onchange = () => {
       selectRun(runSelect.value);
-      inspect(isHandoff() ? native.tool : frame().op.machine);
+      inspect(isHandoff() ? native.tool : frame().op?.machine);
       lens(isHandoff() ? 'handoff' : 'plant');
       render();
     };
   }
+  for (const lot of replay.lots) batchSelect.add(new Option(`${lot.id} · ${lot.recipe}`, lot.id));
+  batchSelect.onchange = () => { selectLot(batchSelect.value); render(); };
 
   function element(tag, value) {
     const node = document.createElement(tag);
@@ -612,25 +705,7 @@ async function main() {
       return { index, handoff: true, time: state.time, number, phase: done ? '交接完成' : cues[index].label,
         phaseType: done ? 'done' : 'handoff' };
     }
-    const index = Math.max(0, data.operations.findLastIndex(row => row.start <= state.time));
-    const moveIndex = moveByOperation.get(index) ?? -1;
-    const move = data.moves[moveIndex];
-    const op = data.operations[index];
-    const moving = move && state.time >= move.load && state.time < move.finish;
-    let phase = state.time >= data.end ? '批次完成' : '机台加工';
-    let phaseType = state.time >= data.end ? 'done' : 'process';
-    let progress = 0;
-    let lower = 0;
-    if (moving) {
-      if (state.time < move.depart) {
-        phase = '装载 FOUP'; phaseType = 'handoff'; lower = 1 - duration(state.time, move.load, move.depart);
-      } else if (state.time < move.arrive) {
-        phase = '载货运输'; phaseType = 'move'; progress = duration(state.time, move.depart, move.arrive);
-      } else {
-        phase = '卸载 FOUP'; phaseType = 'handoff'; progress = 1; lower = duration(state.time, move.arrive, move.finish);
-      }
-    }
-    return { index, moveIndex, move, op, moving, phase, phaseType, progress, lower };
+    return replay.frame(state.lot, state.time);
   }
 
   function syncZoom() {
@@ -682,7 +757,7 @@ async function main() {
       button.setAttribute('aria-pressed', String(button.dataset.view === mode));
     }
     el('bay-tag').hidden = mode === 'plant';
-    el('bay-tag').textContent = mode === 'joint' ? state.selected : mode === 'follow' ? 'OHT 跟车' : `Bay ${state.bay}`;
+    el('bay-tag').textContent = mode === 'joint' ? state.selected : mode === 'follow' ? `${state.vehicle} 跟车` : `Bay ${state.bay}`;
     el('joint-open').setAttribute('aria-pressed', String(mode === 'joint'));
     const preset = el('preset');
     const key = roomKey(state.bay, mode);
@@ -693,7 +768,8 @@ async function main() {
 
   function render() {
     const current = frame();
-    state.carrier = view.update(current, state.selected, state.mode === 'follow', state.motion);
+    const following = state.mode === 'follow' ? state.vehicle : null;
+    state.carrier = view.update(current, state.selected, following, state.motion);
     seek.value = state.time;
     el('clock').textContent = isHandoff()
       ? `${current.number} / ${native.last} 帧 · ${state.time.toFixed(2)} s`
@@ -701,11 +777,16 @@ async function main() {
     el('play').textContent = state.playing ? 'Ⅱ 暂停' : '▶ 播放';
     el('phase').textContent = current.phase;
     el('current').dataset.phase = current.phaseType;
-    el('movement').textContent = isHandoff() ? `${native.station_id} · ${native.source_rail}` : current.moving
-      ? `${current.move.source} (${equipment.get(current.move.source).bay}) → ${current.move.target} (${equipment.get(current.move.target).bay}) · ${current.move.distance.toFixed(1)} m`
+    const move = current.task?.move;
+    el('movement').textContent = isHandoff() ? `${native.station_id} · ${native.source_rail}` : move
+      ? `${current.task.vehicle} · ${move.source} (${equipment.get(move.source).bay}) → ${move.target} (${equipment.get(move.target).bay})`
       : (current.op?.machine ?? '—');
+    if (hasFleet && !isHandoff()) {
+      const driving = current.active.filter(task => task.driving).length;
+      el('fleet-status').textContent = `行驶 ${driving} / ${replay.vehicles.length} 台`;
+    }
     activeOpButton = highlightRow(opButtons[current.index], activeOpButton, operationsList, 'step');
-    activeRouteButton = highlightRow(routeButtons[current.moveIndex], activeRouteButton, routesList, 'true');
+    activeRouteButton = highlightRow(routeButtons.get(current.trip?.index), activeRouteButton, routesList, 'true');
   }
 
   function highlightRow(button, previous, list, value) {
@@ -734,10 +815,19 @@ async function main() {
       return;
     }
     const selected = frame();
-    const move = selected.move ?? data.moves.find(row => row.load >= state.time) ?? data.moves.at(-1);
+    const trips = replay.byLot.get(state.lot);
+    const move = selected.trip?.move ?? trips.find(({ move }) => move.load >= state.time)?.move ?? trips.at(-1)?.move;
     if (!move) return;
     if (kind === 'load') jump((move.load + move.depart) / 2, move.source, 'station');
     else jump((move.arrive + move.finish) / 2, move.target, 'station');
+  }
+
+  function followVehicle(vehicle, task) {
+    state.vehicle = vehicle;
+    if (task?.move.lot) selectLot(task.move.lot);
+    if (task) inspect(task.move.source);
+    lens('follow');
+    render();
   }
 
   el('bay-chart').classList.toggle('long', orderedBays.length > 12);
@@ -756,6 +846,12 @@ async function main() {
   el('map-labels').onclick = event => {
     const label = event.target.closest('[data-map-bay]');
     if (label) selectBay(label.dataset.mapBay);
+  };
+  el('vehicle-labels').onclick = event => {
+    const button = event.target.closest('[data-vehicle]');
+    if (!button) return;
+    const task = replay.vehiclesAt(state.time).find(item => item.vehicle === button.dataset.vehicle);
+    if (task) followVehicle(task.vehicle, task);
   };
   el('bay').onchange = event => selectBay(event.target.value);
   el('machine').onchange = event => { inspect(event.target.value, true); render(); };
@@ -782,10 +878,16 @@ async function main() {
     if (roomModes.has(mode)) button.hidden = !view.sourceCameras.size;
     if (mode === 'handoff') button.hidden = !native;
     button.onclick = () => {
+      if (mode === 'follow') {
+        const current = frame();
+        const task = current.task ?? current.active[0];
+        followVehicle(task?.vehicle ?? current.trip?.vehicle ?? replay.vehicles[0], task);
+        return;
+      }
       if (mode === 'handoff') inspect(native.tool);
       if (mode === 'plant' && hasBatch && isHandoff()) {
         selectRun('batch');
-        inspect(frame().op.machine);
+        inspect(frame().op?.machine);
       }
       lens(mode);
       render();
@@ -796,6 +898,10 @@ async function main() {
     input.onchange = () => view.layersVisible(input.dataset.layer, input.checked);
   }
   for (const button of document.querySelectorAll('[data-handoff]')) button.onclick = () => handoff(button.dataset.handoff);
+  el('seek-fleet').onclick = () => {
+    selectLot(previewLot);
+    jump(batchTime, previewTask?.move.source, 'plant');
+  };
   function renderNativeCues() {
     operationsList.replaceChildren();
     bands.replaceChildren();
@@ -842,7 +948,30 @@ async function main() {
   }
 
   function renderBatchRows() {
-    opButtons = data.operations.map(op => {
+    const lot = replay.lotById.get(state.lot);
+    const trips = replay.byLot.get(state.lot);
+    operationsList.replaceChildren();
+    routesList.replaceChildren();
+    activeOpButton = activeRouteButton = undefined;
+    routeButtons.clear();
+    batchSelect.value = lot.id;
+    el('lot-label').textContent = lot.id;
+    el('recipe').textContent = !hasFleet && lot.recipe ? `${lot.part} / ${lot.recipe}` : '';
+    operationsList.classList.toggle('long', lot.operations.length > 10);
+    routesList.classList.toggle('long', trips.length > 10);
+    const bayCount = new Set(lot.operations.map(op => equipment.get(op.machine).bay)).size;
+    el('route-scope').textContent = fullBatch || hasFleet ? `${bayCount} Bay · ${trips.length} 段` : 'm';
+    el('time-share').hidden = !trips.length;
+    if (trips.length) {
+      const travelTime = trips.reduce((sum, { move }) => sum + move.finish - (move.dispatch ?? move.load), 0);
+      const processTime = lot.operations.reduce((sum, op) => sum + op.end - op.start, 0);
+      const share = `${(100 * travelTime / (processTime + travelTime)).toFixed(1)}%`;
+      el('time-donut').style.setProperty('--share', share);
+      el('move-share').textContent = share;
+      el('transport-time').textContent = clock(travelTime);
+      el('process-time').textContent = clock(processTime);
+    }
+    opButtons = lot.operations.map(op => {
       const li = element('li');
       const button = element('button');
       button.type = 'button';
@@ -853,25 +982,29 @@ async function main() {
       operationsList.append(li);
       return button;
     });
-    const maxDistance = Math.max(1, ...data.moves.map(move => move.distance));
-    routeButtons = data.moves.map(move => {
+    const maxDistance = Math.max(1, ...trips.map(({ move }) => move.distance));
+    for (const { move, index, vehicle } of trips) {
       const button = element('button');
       button.type = 'button';
       button.className = 'route-row';
-      button.title = '跳到该路段并跟车';
+      button.title = `跳到该路段并跟随 ${vehicle}`;
       const values = element('span');
-      const distance = `${move.distance.toFixed(1)}${fullBatch ? ' m' : ''}`;
+      const distance = `${move.distance.toFixed(1)}${fullBatch || hasFleet ? ' m' : ''}`;
       values.append(element('span', `${move.source} → ${move.target}`), element('b', distance));
       button.append(values, bar(move.distance / maxDistance));
-      button.onclick = () => jump((move.depart + move.arrive) / 2, move.source, 'follow');
+      button.onclick = () => {
+        state.vehicle = vehicle;
+        jump((move.depart + move.arrive) / 2, move.source, 'follow');
+      };
       routesList.append(button);
-      const band = element('span');
-      band.className = 'transport';
-      band.style.left = `${100 * move.load / data.end}%`;
-      band.style.width = `${100 * (move.finish - move.load) / data.end}%`;
-      bands.append(band);
-      return button;
-    });
+      routeButtons.set(index, button);
+    }
+  }
+
+  function selectLot(id) {
+    if (state.lot === id) return;
+    state.lot = id;
+    renderBatchRows();
   }
 
   function configureReplay() {
@@ -883,47 +1016,48 @@ async function main() {
     speed.value = playback[state.run].speed;
     el('story').classList.toggle('native', b19);
     el('story-title').textContent = b19 ? 'B19 交接流程' : fullBatch ? '全厂批次流程' : '批次流程';
-    el('recipe').textContent = b19 ? `${native.fps} fps` : data.recipe ? `part_1 / ${data.recipe}` : '';
-    el('lot-label').textContent = b19 ? native.tool : 'LOT-01';
     el('routes-panel').hidden = !b19 && !hasMoves;
     el('routes-title').textContent = b19 ? '交接行程' : 'OHT 搬运路段';
     el('time-share').hidden = b19 || !hasMoves;
     el('motion-field').hidden = !b19;
-    el('skip-processing-field').hidden = b19 || !fullBatch || !hasMoves;
+    el('batch-field').hidden = b19 || !hasFleet;
+    el('fleet-status').hidden = b19 || !hasFleet;
+    el('seek-fleet').hidden = b19 || !hasFleet || data.peak_driving < 2;
+    el('skip-processing-field').hidden = b19 || (!fullBatch && !hasFleet) || !hasMoves;
     el('seek-load').hidden = el('seek-arrive').hidden = !b19 && !hasMoves;
     el('seek-load').textContent = b19 ? '对位近景' : '装载近景';
     el('seek-arrive').textContent = b19 ? (state.motion === 'pick' ? '抓取近景' : 'FOUP 落座') : '卸载近景';
     followButton.hidden = b19;
     followButton.disabled = !hasMoves;
-    operationsList.classList.toggle('long', !b19 && data.operations.length > 10);
-    routesList.classList.toggle('long', !b19 && data.moves.length > 10);
     routesList.classList.toggle('metrics', b19);
     operationsList.replaceChildren();
     routesList.replaceChildren();
     bands.replaceChildren();
     activeOpButton = activeRouteButton = undefined;
-    routeButtons = [];
+    routeButtons.clear();
     if (b19) {
+      operationsList.classList.remove('long');
+      routesList.classList.remove('long');
+      el('recipe').textContent = `${native.fps} fps`;
+      el('lot-label').textContent = native.tool;
       el('route-scope').textContent = 'm';
       el('replay-note').textContent = `B19 放盒使用组员原工程的 ${native.last - native.first + 1} 帧动画。取盒按相同轨段和原关节轨迹重新编排，进站和离站均沿原轨向。`;
       renderNativeCues();
       renderHandoffMetrics();
       return;
     }
-    const bayCount = new Set(data.operations.map(op => equipment.get(op.machine).bay)).size;
-    el('route-scope').textContent = fullBatch ? `${bayCount} Bay · ${data.moves.length} 段` : 'm';
-    const routeNote = fullBatch
-      ? `单批回放使用 A2 E1 的 part_1 / r_1，共 ${data.operations.length} 道设备加工工序。机台和有向路径按当前布局计算。`
-      : '回放取北区 part_1 的前四道工序。';
+    const source = fullBatch ? 'A2 E1' : '北区工厂数据';
+    const routeNote = hasFleet
+      ? `${replay.lots.length} 个批次沿用${source}的工序和加工时间。${replay.vehicles.length} 台 OHT 依次接单，按当前布局计算空车和载货路径。机台、车辆与共享轨段按时间预约。`
+      : fullBatch ? '单批回放使用 A2 E1 的 part_1 / r_1。' : '回放取北区 part_1 的前四道工序。';
     el('replay-note').textContent = hasBatch
       ? `${routeNote} OHT 以 ${data.speed} m/s 匀速搬运，装卸各 ${data.handoff} s，吊具动作按示意建模。` : '';
-    if (hasMoves) {
-      const travelTime = data.moves.reduce((sum, move) => sum + move.finish - move.load, 0);
-      const share = (100 * travelTime / data.end).toFixed(1) + '%';
-      el('time-donut').style.setProperty('--share', share);
-      el('move-share').textContent = share;
-      el('transport-time').textContent = clock(travelTime);
-      el('process-time').textContent = clock(data.end - travelTime);
+    for (const { start, end } of replay.windows) {
+      const band = element('span');
+      band.className = 'transport';
+      band.style.left = `${100 * start / data.end}%`;
+      band.style.width = `${100 * (end - start) / data.end}%`;
+      bands.append(band);
     }
     renderBatchRows();
   }
@@ -977,9 +1111,9 @@ async function main() {
     if (state.playing) {
       const end = replayEnd();
       const advance = Math.min((now - previous) / 1000, .12) * Number(speed.value);
-      if (fullBatch && !isHandoff() && skipProcessing.checked) {
-        const next = data.moves.find(move => move.finish > state.time);
-        state.time = next ? Math.min(next.finish, Math.max(state.time, next.load) + advance) : end;
+      if ((fullBatch || hasFleet) && !isHandoff() && skipProcessing.checked) {
+        const next = replay.windows.find(window => window.end > state.time);
+        state.time = next ? Math.min(next.end, Math.max(state.time, next.start) + advance) : end;
       } else {
         state.time = Math.min(end, state.time + advance);
       }

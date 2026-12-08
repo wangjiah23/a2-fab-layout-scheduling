@@ -70,10 +70,12 @@
       </div>
       <div id="map-labels" class="map-labels"></div>
       <div id="stage-label" class="model-label" hidden></div>
+      <div id="vehicle-labels" class="map-labels"></div>
       <div id="joint-controls" class="joint-controls" hidden></div>
       <div id="loading" role="status" class="loading">正在加载厂区模型…</div>
       <div class="stage-bottom">
         <div id="legend" class="legend" hidden><i></i>当前 OHT 路线</div>
+        <span id="fleet-status" class="legend fleet-status" hidden></span>
         <span class="orbit-help" id="orbit-help">拖动旋转 · 右键平移 · 滚轮缩放</span>
         <div id="view-zoom" class="view-zoom" role="group" aria-label="视图缩放" hidden>
           <button id="zoom-out" class="secondary" type="button" aria-label="缩小视图" title="缩小">−</button>
@@ -87,7 +89,10 @@
 
     <aside class="column right" aria-label="运行回放与定位">
       <section id="story" class="panel story">
-        <div class="panel-heading"><h2 id="story-title">批次流程</h2><span id="recipe"></span></div>
+        <div class="panel-heading">
+          <h2 id="story-title">批次流程</h2><span id="recipe"></span>
+          <label id="batch-field" for="batch" hidden><span class="sr">批次</span><select id="batch" title="查看该批次的工序与搬运"></select></label>
+        </div>
         <div class="current" id="current">
           <span class="lot-label" id="lot-label">LOT-01</span>
           <strong id="phase">—</strong>
@@ -128,10 +133,11 @@
         <h2>回放时间轴</h2>
         <label id="run-field" for="run" hidden><span class="sr">运行场景</span><select id="run" title="运行场景"></select></label>
         <button id="play" type="button" class="primary">▶ 播放</button>
+        <button id="seek-fleet" class="secondary" type="button" title="跳到本布局多车同时行驶的时段" hidden>多车时刻</button>
         <button id="seek-load" data-handoff="load" type="button" class="secondary">装载近景</button>
         <button id="seek-arrive" data-handoff="arrive" type="button" class="secondary">卸载近景</button>
         <label id="motion-field" for="motion" hidden><span class="sr">交接动作</span><select id="motion"></select></label>
-        <label id="skip-processing-field" class="skip-processing" hidden title="连播装盒、行驶和卸盒，跳过机台加工等待"><input id="skip-processing" type="checkbox" checked>搬运连播</label>
+        <label id="skip-processing-field" class="skip-processing" hidden title="跳过没有 OHT 执行任务的时段"><input id="skip-processing" type="checkbox" checked>搬运连播</label>
         <label class="sr" for="speed">播放倍速</label>
         <select id="speed" title="播放倍速"><option value="1">1×</option><option value="4" selected>4×</option><option value="30">30×</option><option value="300">300×</option></select>
         <div class="timeline-clock"><span>仿真时刻</span><output id="clock">—</output></div>
