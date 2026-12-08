@@ -1,7 +1,9 @@
 """Generate a read-back-verified modular Blender scene and browser twin inputs."""
 
 import argparse
+import csv
 import hashlib
+import io
 import json
 import shutil
 import subprocess
@@ -21,6 +23,8 @@ from transport import transport_replay
 
 NORTH_REV = '8303d7287fbd34ee8105419f5569d1a863540181'
 NORTH_PREFIX = 'rl/data/factories/north-cell'
+SMAT_E1_REV = 'a7ef752e0a059e94d7cabfeb8bb4409df074f843'
+SMAT_E1_OPERATIONS = 'lp-heuristic/output/e1_reference_lp_full/operation_flow.csv'
 SHOWCASES = {
     'smat': ('SMAT2022_原始布局', '原始布局'),
     'smat-ppo': ('SMAT2022_PPO布局', 'PPO 布局'),
@@ -75,6 +79,21 @@ def sample_recipe(factory):
     return recipe, operations
 
 
+def smat_recipe():
+    raw = subprocess.check_output(['git', 'show', f'{SMAT_E1_REV}:{SMAT_E1_OPERATIONS}'], cwd=ROOT)
+    operations = {}
+    for row in csv.DictReader(io.StringIO(raw.decode('utf-8-sig'))):
+        if (row['part'], row['route']) != ('part_1', 'r_1'):
+            continue
+        step = int(row['step'])
+        operation = (step, 'process', row['stnfam'], float(row['tau_per_lot_min']))
+        if operations.setdefault(step, operation) != operation:
+            raise ValueError(f'Inconsistent processing data for r_1 step {step}')
+    if not operations:
+        raise ValueError('No E1 processing data for part_1 / r_1')
+    return 'r_1', [operations[step] for step in sorted(operations)]
+
+
 def assemble(runtime, output, source, assets, layout, b19_reference, blend):
     common = ['--scene', source, '--assets', assets]
     if layout:
@@ -113,7 +132,7 @@ def add_transfer(metadata, source, info, validation):
     start, finish, fps = (animation[k] for k in ('first', 'last', 'fps'))
     transfer.update(first=start, last=finish, fps=fps,
                     cues=[dict(frame=frames[key], label=label) for key, label in KEYFRAMES])
-    metadata.update(end=(finish - start) / fps, transfer=transfer)
+    metadata['transfer'] = transfer
 
 
 def source_renders(full, key, stem):
@@ -145,11 +164,14 @@ def full_twin(local, output, runtime, key, override=None):
     info = export_detailed(runtime, output, blend)
     report = info['report']
     title = 'SMAT2022 全厂' if is_full else '北区试验厂'
-    recipe, operations = None, []
-    if not is_full:
+    if is_full:
+        recipe, operations = smat_recipe()
+    else:
         with ZipFile(local / 'source-data/north-cell/factory.zip') as bundle:
             recipe, operations = sample_recipe(json.loads(bundle.read('north-cell/factory.json')))
     metadata = transport_replay(source, layout, recipe, operations)
+    if is_full:
+        metadata['recipe_source'] = 'A2 E1'
     metadata.update(title=title, cameras=info['cameras'], overviewScene=info['overviewScene'],
                     lights=info.get('lights', []), architecture=report['bay_fit_out'], starter_assets=False,
                     blend_sha256=hashlib.sha256(blend.read_bytes()).hexdigest(),

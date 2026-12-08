@@ -2,7 +2,6 @@
 
 import math
 from collections import defaultdict
-from functools import cache
 from heapq import heappop, heappush
 
 from full_track import build_rail_batches
@@ -24,6 +23,7 @@ class RailNetwork:
         build_rail_batches(rail_geometry(rails), rail_z=RAIL_Z, centerlines=centerlines)
         self.points = {name: points for name, _, points in centerlines}
         self.lengths = {}
+        self.trees = {}
         self.links = {row['name']: (row['from_node'], row['to_node']) for row in rails if row['name'] in self.points}
         self.next_nodes = defaultdict(list)
         for name, points in self.points.items():
@@ -64,8 +64,9 @@ class RailNetwork:
         points.extend(point for point, along in zip(self.points[name], self.lengths[name]) if start < along < end)
         return points + [self.point(name, end)]
 
-    @cache
-    def nodes_between(self, source, target):
+    def routes_from(self, source):
+        if source in self.trees:
+            return self.trees[source]
         distances = {source: 0.0}
         parents = {}
         queue = [(0.0, source)]
@@ -73,34 +74,41 @@ class RailNetwork:
             distance, node = heappop(queue)
             if distance != distances[node]:
                 continue
-            if node == target:
-                links = []
-                while node != source:
-                    node, name = parents[node]
-                    links.append(name)
-                return distance, links[::-1]
             for following, name, length in self.next_nodes[node]:
                 candidate = distance + length
                 if candidate < distances.get(following, math.inf):
                     distances[following], parents[following] = candidate, (node, name)
                     heappush(queue, (candidate, following))
-        return None
+        self.trees[source] = distances, parents
+        return distances, parents
 
-    @cache
-    def between(self, source, target):
+    def distance(self, source, target):
         start, a = source
         end, b = target
         if start == end and a <= b:
-            distance, points = b - a, self.section(start, a, b)
+            return b - a
+        distances, _ = self.routes_from(self.links[start][1])
+        middle = distances.get(self.links[end][0], math.inf)
+        return self.lengths[start][-1] - a + middle + b
+
+    def between(self, source, target):
+        start, a = source
+        end, b = target
+        distance = self.distance(source, target)
+        if not math.isfinite(distance):
+            return None
+        if start == end and a <= b:
+            points = self.section(start, a, b)
         else:
-            match = self.nodes_between(self.links[start][1], self.links[end][0])
-            if match is None:
-                return None
-            middle, links = match
+            start_node, node = self.links[start][1], self.links[end][0]
+            _, parents = self.routes_from(start_node)
+            links = []
+            while node != start_node:
+                node, name = parents[node]
+                links.append(name)
             finish = self.lengths[start][-1]
-            distance = finish - a + middle + b
             points = self.section(start, a, finish)
-            for link in links:
+            for link in reversed(links):
                 points.extend(self.points[link][1:])
             points.extend(self.section(end, 0.0, b)[1:])
         return distance, [gltf_point(x, y, RAIL_Z) for i, (x, y) in enumerate(points) if i == 0 or points[i - 1] != points[i]]
@@ -129,30 +137,35 @@ def transport_replay(scene_path, layout, recipe, operations):
     steps, moves = [], []
     now = 0.0
     if operations:
-        possible = {device: (0.0, [device], []) for device in sorted(candidates[operations[0][2].casefold()])}
+        first_group = operations[0][2]
+        possible = {device: (0.0, [device]) for device in candidates[first_group.casefold()]}
+        if not possible:
+            raise ValueError(f'No equipment with a rail port for process {first_group}')
         for operation in operations[1:]:
             reachable = {}
-            for target in sorted(candidates[operation[2].casefold()]):
+            for target in candidates[operation[2].casefold()]:
                 choices = []
-                for source, (cost, chain, transfers) in possible.items():
-                    leg = network.between(physical_ports[source], physical_ports[target])
-                    if leg is not None:
-                        choices.append((cost + leg[0], chain + [target], transfers + [leg]))
+                for source, (cost, chain) in possible.items():
+                    distance = network.distance(physical_ports[source], physical_ports[target])
+                    if math.isfinite(distance):
+                        choices.append((cost + distance, chain))
                 if choices:
-                    reachable[target] = min(choices, key=lambda item: (item[0], item[1]))
+                    cost, chain = min(choices)
+                    reachable[target] = cost, chain + [target]
             if not reachable:
                 raise ValueError(f'No directed port path to process {operation[2]}')
             possible = reachable
-        _, chain, transfers = min(possible.values(), key=lambda item: (item[0], item[1]))
+        _, chain = min(possible.values())
         for i, (row, equipment) in enumerate(zip(operations, chain, strict=True)):
             end = now + float(row[3]) * 60
             steps.append(dict(number=row[0], group=row[2], machine=equipment, start=now, end=end))
             now = end
-            if i < len(transfers):
-                distance, path = transfers[i]
+            if i + 1 < len(chain) and equipment != chain[i + 1]:
+                target = chain[i + 1]
+                distance, path = network.between(physical_ports[equipment], physical_ports[target])
                 depart = now + HANDOFF_S
                 arrive = depart + distance / SPEED
-                moves.append(dict(source=equipment, target=chain[i + 1], load=now, depart=depart,
+                moves.append(dict(operation=i, source=equipment, target=target, load=now, depart=depart,
                                   arrive=arrive, finish=arrive + HANDOFF_S, distance=distance, path=path))
                 now = moves[-1]['finish']
 

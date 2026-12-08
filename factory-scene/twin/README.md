@@ -6,9 +6,10 @@
 
 工作台内可切换组员已有的五个布局。SMAT2022 提供原始、PPO 和 LP 启发式，北区提供原始和 PPO。每套方案带对应的厂区、设备分配和验证记录。切换菜单的页面都在工作台目录内，把目录整体复制即可离线使用。
 
-在 `factory-scene/` 中运行。PowerShell 中的 `$blender` 和 `$completeLocal` 分别指向 Blender 5.3 程序和组员的完整本地工程目录。
+在 `factory-scene/` 中运行。全厂回放读取 A2 的 LP 分支 E1 工序数据。PowerShell 中的 `$blender` 和 `$completeLocal` 分别指向 Blender 5.3 程序和组员的完整本地工程目录。
 
 ```powershell
+git fetch origin lp-heuristic/implementation
 $cases = 'smat', 'smat-ppo', 'smat-lp', 'north', 'north-ppo'
 foreach ($caseId in $cases) {
     python twin/build_twin.py --blender $blender --complete-local $completeLocal --showcase $caseId --output "build/twin/cases/$caseId"
@@ -20,7 +21,9 @@ node twin/pack.mjs --workbench build/twin/workbench ($cases | ForEach-Object { "
 
 打开 `build/twin/workbench/A2-布局与搬运工作台.html`。实时 3D 和 Blender 渲染均可用滚轮或视图底部的按钮缩放和复位。Blender 原图放大后可拖动查看。实时视图使用 Three.js 和 WebGL，并取室内镜头周边的原模型灯具做区域补光。Cycles 成图沿用组员的离线渲染。
 
-全厂原始布局的 B19 交接提供「放盒」和「取盒」。放盒沿用原动画，取盒由原车体和关节轨迹重新编排。选择带铰链的刻蚀机或 CMP 后可打开「关节预览」，拖动装载仓盖和维护门的原始转轴。滑杆角度供展示使用。
+SMAT2022 默认进入全厂批次回放，沿用 A2 E1 的 `part_1 / r_1` 共 499 道设备加工工序，并按所选布局的机台端口计算有向搬运路径。「搬运连播」跳过加工等待，保留装盒、行驶和卸盒。点击右侧路段可跳转并跟车。
+
+在全厂原始布局切换到「B19 交接」可查看「放盒」和「取盒」。放盒沿用原动画，取盒由原车体和关节轨迹重新编排。选择带铰链的刻蚀机或 CMP 后可打开「关节预览」，拖动装载仓盖和维护门的原始转轴。滑杆角度供展示使用。
 
 ## 生成新布局
 
@@ -38,6 +41,7 @@ node twin/pack.mjs build/twin/cases/custom 自定义布局.html
 用组员提供的完整本地工程构建。入参目录包含 `local/showcase/full/SMAT2022_原始布局.blend` 以及对应场景数据、精模目录和 B19 交接校验记录。在 `factory-scene/` 下运行以下命令。
 
 ```text
+git fetch origin lp-heuristic/implementation
 python twin/build_twin.py --blender /path/to/blender --complete-local /path/to/factory-scene-complete-local --output build/twin/full
 pnpm --dir twin install --frozen-lockfile
 node twin/pack.mjs build/twin/full A2全厂数字孪生-组员精模.html
@@ -70,5 +74,5 @@ node twin/pack.mjs build/twin/north 北区试验厂-数字孪生.html
 ## 口径
 
 - 北区版使用组员分支的厂务模块、围护、吊顶和轨道。机台外形使用分支公开的两类占位模型。
-- 轨道中心线来自 Blender 轨道生成器。回放选取北区 `part_1 / r_1` 的前四道加工工序与相连工位。单车恒速 1.5 m/s，装卸各 8 秒，载具和吊具动作按示意建模。右侧搬运图可跳转到对应路段并跟车。
+- 轨道中心线来自 Blender 轨道生成器。北区回放选取 `part_1 / r_1` 的前四道加工工序。批次回放使用单车，恒速 1.5 m/s，装卸各 8 秒，载具和吊具动作按示意建模。
 - 输出目录含可编辑 Blender 工程、GLB、回放 JSON、构建报告和回读日志。HTML 内置模型及渲染依赖，可直接离线打开。`factory.glb` 和 `twin.json` 可供后续桌面端复用。

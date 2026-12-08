@@ -4,7 +4,7 @@ export function createHandoff(model, clips, data) {
   const source = data.transfer;
   if (!source) return null;
   const [clip] = clips;
-  if (!clip || Math.abs(clip.duration - data.end) > 1 / source.fps) {
+  if (!clip || Math.abs(clip.duration - (source.last - source.first) / source.fps) > 1 / source.fps) {
     throw new Error('B19 动画与原工程帧数不一致');
   }
 
@@ -69,7 +69,8 @@ export function createHandoff(model, clips, data) {
     }
   }
 
-  return { apply, timeAt, transferFrame: mode => mode === 'pick' ? dockFrame : seated,
+  const setVisible = visible => { carriage.visible = pod.visible = visible; };
+  return { apply, setVisible, timeAt, transferFrame: mode => mode === 'pick' ? dockFrame : seated,
     cues: mode => mode === 'pick' ? pick : source.cues };
 }
 

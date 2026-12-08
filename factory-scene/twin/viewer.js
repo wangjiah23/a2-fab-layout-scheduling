@@ -353,11 +353,15 @@ function createView(gltf, data, onZoomChange) {
 
   function update(current, equipment, follow, motion) {
     if (handoffPlayer) {
-      handoffPlayer.apply(current.time, motion);
-      if (mode === 'handoff') key.shadow.needsUpdate = true;
+      handoffPlayer.setVisible(Boolean(current.handoff));
+      if (current.handoff) {
+        handoffPlayer.apply(current.time, motion);
+        if (mode === 'handoff') key.shadow.needsUpdate = true;
+      }
     }
-    if (routeIndex !== current.index) {
-      routeIndex = current.index;
+    const moveIndex = current.moveIndex ?? -1;
+    if (routeIndex !== moveIndex) {
+      routeIndex = moveIndex;
       const points = data.moves[routeIndex]?.path;
       if (points?.length > 1) {
         // The source rail profile extends 0.113 m above its centreline.
@@ -391,7 +395,12 @@ function createView(gltf, data, onZoomChange) {
         if (center.distanceToSquared(key.target.position) > 9) focusLight(center);
       }
       label = { name: 'OHT · LOT-01', position: at.clone().add(new THREE.Vector3(0, .65, 0)) };
-    } else label = null;
+    } else {
+      const processing = current.phaseType === 'process' && stationById.get(current.op?.machine);
+      label = processing && mode !== 'joint' && activeCamera === camera
+        ? { name: `LOT-01 · ${processing.id}`, position: point(processing.position).add(new THREE.Vector3(0, 3.2, 0)) }
+        : null;
+    }
     const slot = stationById.get(equipment);
     marker.visible = mode !== 'joint' && Boolean(slot) && activeCamera === camera;
     if (slot) {
@@ -443,9 +452,21 @@ async function main() {
   const orderedBays = [...data.bays].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
   const bayMachines = new Map(orderedBays.map(bay => [bay, data.machines.filter(row => row.bay === bay)]));
   const native = data.transfer;
-  const state = { time: 0, bay: orderedBays[0],
-    selected: (native && bayMachines.get('A2')?.[0].id) || data.operations[0]?.machine || data.machines[0].id,
+  const hasBatch = data.operations.length > 0;
+  const fullBatch = data.recipe_source === 'A2 E1';
+  const firstMove = data.moves[0];
+  const batchTime = firstMove && !fullBatch ? firstMove.depart + .36 * (firstMove.arrive - firstMove.depart) : 0;
+  const playback = {
+    batch: { time: batchTime, end: data.end, speed: '4' },
+    b19: native && { time: 0, end: (native.last - native.first) / native.fps, speed: '1' },
+  };
+  const initialRun = native && !hasBatch ? 'b19' : 'batch';
+  const state = { time: playback[initialRun].time, run: initialRun, bay: orderedBays[0],
+    selected: data.operations[0]?.machine || (native && bayMachines.get('A2')?.[0]?.id) || data.machines[0].id,
     mode: 'plant', motion: 'place', playing: false, carrier: null, outsideRoof: false };
+  const moveByOperation = new Map(data.moves.map((move, index) => [move.operation ?? index, index]));
+  const isHandoff = () => state.run === 'b19';
+  const replayEnd = () => playback[state.run].end;
   const stage = el('canvas').parentElement;
   const renderedImage = el('reference-render');
   const referenceViewport = el('reference-viewport');
@@ -484,8 +505,17 @@ async function main() {
   const roomKey = (bay, mode) => mode === 'handoff' ? 'B19:handoff' : `${bay}:${mode}`;
   const sourceTime = view.handoffPlayer?.timeAt;
   const seek = el('seek');
-  seek.max = data.end;
-  const replayable = !!native || data.moves.length > 0;
+  const runSelect = el('run');
+  const speed = el('speed');
+  const speeds = { batch: [...speed.options], b19: [new Option('0.5×', '.5'), new Option('1×', '1'), new Option('2×', '2')] };
+  const operationsList = el('operations');
+  const routesList = el('route-chart');
+  const bands = el('timeline-bands');
+  const skipProcessing = el('skip-processing');
+  const followButton = document.querySelector('[data-view="follow"]');
+  let opButtons = [], routeButtons = [];
+  let activeOpButton, activeRouteButton;
+  const replayable = !!native || hasBatch;
   document.title = `A2 · ${data.title}数字孪生`;
   el('title').textContent = `${data.title}数字孪生`;
   el('factory-id').textContent = data.factory;
@@ -500,42 +530,24 @@ async function main() {
     selector.onchange = () => window.location.assign(selector.value);
     el('layout-control').hidden = false;
   }
-  el('recipe').textContent = data.recipe ? `part_1 / ${data.recipe}` : '';
   el('source-note').textContent = data.starter_assets
     ? '厂区布局、围护、厂务及轨道来自 A2 组员的模块化 Blender 场景。机台外形使用该分支公开的示例模型。'
     : '厂区布局及设备来自输入的 Blender 场景。';
-  el('replay-note').textContent = native
-    ? `B19 放盒使用组员原工程的 ${native.last - native.first + 1} 帧动画。取盒按相同轨段和原关节轨迹重新编排，进站和离站均沿原轨向。`
-    : replayable ? `回放取北区 part_1 的前四道工序。OHT 沿有向轨道以 ${data.speed} m/s 匀速搬运，装卸各 ${data.handoff} s，吊具动作按示意建模。` : '';
-  if (!native && data.layout_choice?.id.startsWith('smat')) {
-    el('replay-note').textContent = 'B19 专用交接依赖原始机位。切回全厂原始布局可查看放盒和取盒。';
-  }
-  for (const id of ['story', 'routes-panel', 'timeline']) el(id).hidden = !replayable;
+  for (const id of ['story', 'timeline']) el(id).hidden = !replayable;
   const placement = data.layout_choice;
   el('replay-mode').textContent = placement
     ? (placement.moved ? `${placement.moved.toLocaleString('zh-CN')} 台换位` : '原始机位')
     : native ? '原始布局' : replayable ? '离线仿真' : '三维查看';
   if (placement?.file) el('replay-mode').title = placement.file;
-  if (native) {
-    el('story').classList.add('native');
-    el('story-title').textContent = 'B19 交接流程';
-    el('recipe').textContent = `${native.fps} fps`;
-    el('lot-label').textContent = native.tool;
-    el('routes-title').textContent = '交接行程';
-    el('time-share').hidden = true;
-    el('seek-load').textContent = '对位近景';
-    el('seek-arrive').textContent = 'FOUP 落座';
-    el('speed').replaceChildren(new Option('0.5×', '.5'), new Option('1×', '1'), new Option('2×', '2'));
-    el('speed').value = '1';
-    el('motion').replaceChildren(new Option('放盒 · 原动画', 'place'), new Option('取盒 · 关节演示', 'pick'));
-    el('motion-field').hidden = false;
-  } else if (replayable) {
-    const travelTime = data.moves.reduce((sum, move) => sum + move.finish - move.load, 0);
-    const share = (100 * travelTime / data.end).toFixed(1) + '%';
-    el('time-donut').style.setProperty('--share', share);
-    el('move-share').textContent = share;
-    el('transport-time').textContent = clock(travelTime);
-    el('process-time').textContent = clock(data.end - travelTime);
+  if (native && hasBatch) {
+    runSelect.append(new Option('全厂运行', 'batch'), new Option('B19 交接', 'b19'));
+    el('run-field').hidden = false;
+    runSelect.onchange = () => {
+      selectRun(runSelect.value);
+      inspect(isHandoff() ? native.tool : frame().op.machine);
+      lens(isHandoff() ? 'handoff' : 'plant');
+      render();
+    };
   }
 
   function element(tag, value) {
@@ -592,16 +604,17 @@ async function main() {
   }
 
   function frame() {
-    if (native) {
+    if (isHandoff()) {
       const number = Math.min(native.last, Math.floor(native.first + state.time * native.fps + 1e-6));
       const cues = view.handoffPlayer.cues(state.motion);
       const index = Math.max(0, cues.findLastIndex(cue => cue.frame <= number));
       const done = number === native.last;
-      return { index, time: state.time, number, phase: done ? '交接完成' : cues[index].label,
+      return { index, handoff: true, time: state.time, number, phase: done ? '交接完成' : cues[index].label,
         phaseType: done ? 'done' : 'handoff' };
     }
     const index = Math.max(0, data.operations.findLastIndex(row => row.start <= state.time));
-    const move = data.moves[index];
+    const moveIndex = moveByOperation.get(index) ?? -1;
+    const move = data.moves[moveIndex];
     const op = data.operations[index];
     const moving = move && state.time >= move.load && state.time < move.finish;
     let phase = state.time >= data.end ? '批次完成' : '机台加工';
@@ -617,7 +630,7 @@ async function main() {
         phase = '卸载 FOUP'; phaseType = 'handoff'; progress = 1; lower = duration(state.time, move.arrive, move.finish);
       }
     }
-    return { index, move, op, moving, phase, phaseType, progress, lower };
+    return { index, moveIndex, move, op, moving, phase, phaseType, progress, lower };
   }
 
   function syncZoom() {
@@ -654,6 +667,7 @@ async function main() {
   };
 
   function lens(mode) {
+    if (mode === 'handoff') selectRun('b19');
     const wasInside = roomModes.has(state.mode);
     const isInside = roomModes.has(mode);
     if (wasInside !== isInside) {
@@ -681,48 +695,46 @@ async function main() {
     const current = frame();
     state.carrier = view.update(current, state.selected, state.mode === 'follow', state.motion);
     seek.value = state.time;
-    el('clock').textContent = native
+    el('clock').textContent = isHandoff()
       ? `${current.number} / ${native.last} 帧 · ${state.time.toFixed(2)} s`
       : `${clock(state.time)} / ${clock(data.end)}`;
     el('play').textContent = state.playing ? 'Ⅱ 暂停' : '▶ 播放';
     el('phase').textContent = current.phase;
     el('current').dataset.phase = current.phaseType;
-    el('movement').textContent = native ? `${native.station_id} · ${native.source_rail}` : current.moving
-      ? `${current.move.source} → ${current.move.target} · ${current.move.distance.toFixed(1)} m`
+    el('movement').textContent = isHandoff() ? `${native.station_id} · ${native.source_rail}` : current.moving
+      ? `${current.move.source} (${equipment.get(current.move.source).bay}) → ${current.move.target} (${equipment.get(current.move.target).bay}) · ${current.move.distance.toFixed(1)} m`
       : (current.op?.machine ?? '—');
-    document.querySelectorAll('#operations button').forEach((button, i) => {
-      if (i === current.index) {
-        if (native && button.getAttribute('aria-current') !== 'step') revealRow(button, el('operations'));
-        button.setAttribute('aria-current', 'step');
-      }
-      else button.removeAttribute('aria-current');
-    });
-    document.querySelectorAll('button.route-row').forEach((button, i) => {
-      button.setAttribute('aria-current', String(i === current.index));
-    });
+    activeOpButton = highlightRow(opButtons[current.index], activeOpButton, operationsList, 'step');
+    activeRouteButton = highlightRow(routeButtons[current.moveIndex], activeRouteButton, routesList, 'true');
+  }
+
+  function highlightRow(button, previous, list, value) {
+    if (button === previous) return previous;
+    previous?.removeAttribute('aria-current');
+    if (button) {
+      button.setAttribute('aria-current', value);
+      revealRow(button, list);
+    }
+    return button;
   }
 
   function jump(time, machine, mode) {
+    if (mode === 'handoff') selectRun('b19');
     state.time = time;
     state.playing = false;
     inspect(machine);
-    if (native) {
-      lens(mode);
-      render();
-    } else {
-      render();
-      lens(mode);
-    }
+    lens(mode);
+    render();
   }
 
   function handoff(kind) {
-    if (native) {
+    if (isHandoff()) {
       const cue = kind === 'load' ? native.frames.aligned : view.handoffPlayer.transferFrame(state.motion);
       jump(sourceTime(cue), native.tool, 'handoff');
       return;
     }
     const selected = frame();
-    const move = selected.move ?? data.moves.at(-1);
+    const move = selected.move ?? data.moves.find(row => row.load >= state.time) ?? data.moves.at(-1);
     if (!move) return;
     if (kind === 'load') jump((move.load + move.depart) / 2, move.source, 'station');
     else jump((move.arrive + move.finish) / 2, move.target, 'station');
@@ -767,14 +779,14 @@ async function main() {
   };
   for (const button of document.querySelectorAll('[data-view]')) {
     const mode = button.dataset.view;
-    if (mode === 'follow') {
-      button.hidden = !!native;
-      button.disabled = !data.moves.length;
-    }
     if (roomModes.has(mode)) button.hidden = !view.sourceCameras.size;
     if (mode === 'handoff') button.hidden = !native;
     button.onclick = () => {
       if (mode === 'handoff') inspect(native.tool);
+      if (mode === 'plant' && hasBatch && isHandoff()) {
+        selectRun('batch');
+        inspect(frame().op.machine);
+      }
       lens(mode);
       render();
     };
@@ -785,84 +797,160 @@ async function main() {
   }
   for (const button of document.querySelectorAll('[data-handoff]')) button.onclick = () => handoff(button.dataset.handoff);
   function renderNativeCues() {
-    el('operations').replaceChildren();
-    el('timeline-bands').replaceChildren();
-    view.handoffPlayer.cues(state.motion).forEach(({ frame, label }, index) => {
+    operationsList.replaceChildren();
+    bands.replaceChildren();
+    opButtons = view.handoffPlayer.cues(state.motion).map(({ frame, label }, index) => {
       const li = element('li');
       const button = element('button');
       button.type = 'button';
       button.append(element('span', String(index + 1).padStart(2, '0')), element('b', label), element('time', `${frame} 帧`));
       button.onclick = () => jump(sourceTime(frame), native.tool, 'handoff');
       li.append(button);
-      el('operations').append(li);
+      operationsList.append(li);
       const marker = element('span');
       marker.className = 'cue';
-      marker.style.left = `${100 * sourceTime(frame) / data.end}%`;
-      el('timeline-bands').append(marker);
+      marker.style.left = `${100 * sourceTime(frame) / replayEnd()}%`;
+      bands.append(marker);
+      return button;
     });
   }
   if (native) {
-    renderNativeCues();
+    el('motion').append(new Option('放盒 · 原动画', 'place'), new Option('取盒 · 关节演示', 'pick'));
     el('motion').onchange = event => {
       state.motion = event.target.value;
       el('seek-arrive').textContent = state.motion === 'pick' ? '抓取近景' : 'FOUP 落座';
       renderNativeCues();
       jump(0, native.tool, 'handoff');
     };
+  }
+
+  function renderHandoffMetrics() {
     const metrics = [
       ['沿轨对位', native.straight_alignment_m],
       ['横向送出', native.lateral_carrier_center_travel_m],
       ['垂直下放', native.total_hoist_drop_m],
     ];
     const max = Math.max(...metrics.map(([, metres]) => metres));
-    el('route-chart').classList.add('metrics');
     for (const [label, metres] of metrics) {
       const row = element('div');
       row.className = 'route-row';
       const values = element('span');
       values.append(element('span', label), element('b', metres.toFixed(3)));
       row.append(values, bar(metres / max));
-      el('route-chart').append(row);
+      routesList.append(row);
     }
   }
-  for (const op of data.operations) {
-    const li = element('li');
-    const button = element('button');
-    button.type = 'button';
-    button.title = op.group;
-    button.append(element('span', String(op.number).padStart(2, '0')), element('b', op.machine), element('time', clock(op.start)));
-    button.onclick = () => jump(op.start, op.machine, 'station');
-    li.append(button);
-    el('operations').append(li);
+
+  function renderBatchRows() {
+    opButtons = data.operations.map(op => {
+      const li = element('li');
+      const button = element('button');
+      button.type = 'button';
+      button.title = `${op.group} · Bay ${equipment.get(op.machine).bay}`;
+      button.append(element('span', String(op.number).padStart(2, '0')), element('b', op.machine), element('time', clock(op.start)));
+      button.onclick = () => jump(op.start, op.machine, 'station');
+      li.append(button);
+      operationsList.append(li);
+      return button;
+    });
+    const maxDistance = Math.max(1, ...data.moves.map(move => move.distance));
+    routeButtons = data.moves.map(move => {
+      const button = element('button');
+      button.type = 'button';
+      button.className = 'route-row';
+      button.title = '跳到该路段并跟车';
+      const values = element('span');
+      const distance = `${move.distance.toFixed(1)}${fullBatch ? ' m' : ''}`;
+      values.append(element('span', `${move.source} → ${move.target}`), element('b', distance));
+      button.append(values, bar(move.distance / maxDistance));
+      button.onclick = () => jump((move.depart + move.arrive) / 2, move.source, 'follow');
+      routesList.append(button);
+      const band = element('span');
+      band.className = 'transport';
+      band.style.left = `${100 * move.load / data.end}%`;
+      band.style.width = `${100 * (move.finish - move.load) / data.end}%`;
+      bands.append(band);
+      return button;
+    });
   }
-  const maxDistance = Math.max(1, ...data.moves.map(move => move.distance));
-  for (const move of data.moves) {
-    const button = element('button');
-    button.type = 'button';
-    button.className = 'route-row';
-    button.title = '跳到该路段并跟车';
-    const values = element('span');
-    values.append(element('span', `${move.source} → ${move.target}`), element('b', move.distance.toFixed(1)));
-    button.append(values, bar(move.distance / maxDistance));
-    button.onclick = () => jump((move.depart + move.arrive) / 2, move.source, 'follow');
-    el('route-chart').append(button);
-    const band = element('span');
-    band.style.left = `${100 * move.load / data.end}%`;
-    band.style.width = `${100 * (move.finish - move.load) / data.end}%`;
-    el('timeline-bands').append(band);
+
+  function configureReplay() {
+    const b19 = isHandoff();
+    const hasMoves = data.moves.length > 0;
+    runSelect.value = state.run;
+    seek.max = replayEnd();
+    speed.replaceChildren(...speeds[state.run]);
+    speed.value = playback[state.run].speed;
+    el('story').classList.toggle('native', b19);
+    el('story-title').textContent = b19 ? 'B19 交接流程' : fullBatch ? '全厂批次流程' : '批次流程';
+    el('recipe').textContent = b19 ? `${native.fps} fps` : data.recipe ? `part_1 / ${data.recipe}` : '';
+    el('lot-label').textContent = b19 ? native.tool : 'LOT-01';
+    el('routes-panel').hidden = !b19 && !hasMoves;
+    el('routes-title').textContent = b19 ? '交接行程' : 'OHT 搬运路段';
+    el('time-share').hidden = b19 || !hasMoves;
+    el('motion-field').hidden = !b19;
+    el('skip-processing-field').hidden = b19 || !fullBatch || !hasMoves;
+    el('seek-load').hidden = el('seek-arrive').hidden = !b19 && !hasMoves;
+    el('seek-load').textContent = b19 ? '对位近景' : '装载近景';
+    el('seek-arrive').textContent = b19 ? (state.motion === 'pick' ? '抓取近景' : 'FOUP 落座') : '卸载近景';
+    followButton.hidden = b19;
+    followButton.disabled = !hasMoves;
+    operationsList.classList.toggle('long', !b19 && data.operations.length > 10);
+    routesList.classList.toggle('long', !b19 && data.moves.length > 10);
+    routesList.classList.toggle('metrics', b19);
+    operationsList.replaceChildren();
+    routesList.replaceChildren();
+    bands.replaceChildren();
+    activeOpButton = activeRouteButton = undefined;
+    routeButtons = [];
+    if (b19) {
+      el('route-scope').textContent = 'm';
+      el('replay-note').textContent = `B19 放盒使用组员原工程的 ${native.last - native.first + 1} 帧动画。取盒按相同轨段和原关节轨迹重新编排，进站和离站均沿原轨向。`;
+      renderNativeCues();
+      renderHandoffMetrics();
+      return;
+    }
+    const bayCount = new Set(data.operations.map(op => equipment.get(op.machine).bay)).size;
+    el('route-scope').textContent = fullBatch ? `${bayCount} Bay · ${data.moves.length} 段` : 'm';
+    const routeNote = fullBatch
+      ? `单批回放使用 A2 E1 的 part_1 / r_1，共 ${data.operations.length} 道设备加工工序。机台和有向路径按当前布局计算。`
+      : '回放取北区 part_1 的前四道工序。';
+    el('replay-note').textContent = hasBatch
+      ? `${routeNote} OHT 以 ${data.speed} m/s 匀速搬运，装卸各 ${data.handoff} s，吊具动作按示意建模。` : '';
+    if (hasMoves) {
+      const travelTime = data.moves.reduce((sum, move) => sum + move.finish - move.load, 0);
+      const share = (100 * travelTime / data.end).toFixed(1) + '%';
+      el('time-donut').style.setProperty('--share', share);
+      el('move-share').textContent = share;
+      el('transport-time').textContent = clock(travelTime);
+      el('process-time').textContent = clock(data.end - travelTime);
+    }
+    renderBatchRows();
+  }
+
+  function selectRun(run) {
+    if (run === state.run) return;
+    playback[state.run].time = state.time;
+    playback[state.run].speed = speed.value;
+    state.run = run;
+    state.time = playback[run].time;
+    state.playing = false;
+    state.carrier = null;
+    configureReplay();
   }
   seek.oninput = () => {
     const time = Number(seek.value);
-    state.time = data.end - time < 1e-6 ? data.end : time;
+    const end = replayEnd();
+    state.time = end - time < 1e-6 ? end : time;
     state.playing = false;
     liveView();
     render();
   };
   el('play').onclick = () => {
-    if (state.time >= data.end) state.time = 0;
+    if (state.time >= replayEnd()) state.time = 0;
     state.playing = !state.playing;
     if (state.playing) liveView();
-    if (native && state.playing && state.mode !== 'handoff') {
+    if (isHandoff() && state.playing && state.mode !== 'handoff') {
       inspect(native.tool);
       lens('handoff');
     }
@@ -878,10 +966,7 @@ async function main() {
   });
 
   inspect(state.selected);
-  if (data.moves.length) {
-    const first = data.moves[0];
-    state.time = first.depart + .36 * (first.arrive - first.depart);
-  }
+  configureReplay();
   lens('plant');
   render();
   view.draw();
@@ -890,8 +975,15 @@ async function main() {
   let previous = performance.now();
   function tick(now) {
     if (state.playing) {
-      state.time = Math.min(data.end, state.time + Math.min((now - previous) / 1000, .12) * Number(el('speed').value));
-      if (state.time >= data.end) state.playing = false;
+      const end = replayEnd();
+      const advance = Math.min((now - previous) / 1000, .12) * Number(speed.value);
+      if (fullBatch && !isHandoff() && skipProcessing.checked) {
+        const next = data.moves.find(move => move.finish > state.time);
+        state.time = next ? Math.min(next.finish, Math.max(state.time, next.load) + advance) : end;
+      } else {
+        state.time = Math.min(end, state.time + advance);
+      }
+      if (state.time >= end) state.playing = false;
       render();
     }
     previous = now;
