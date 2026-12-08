@@ -1,0 +1,578 @@
+{
+  "units": "m",
+  "glb_axes": {
+    "up": "+Y",
+    "front": "+Z"
+  },
+  "assets": {
+    "oht_vehicle": {
+      "label": "OHT 空中搬运小车",
+      "category": "amhs",
+      "files": {
+        "glb": "GLB/amhs/oht_vehicle.glb",
+        "blender": "Blender/amhs/oht_vehicle.blend",
+        "glb_bytes": 783748,
+        "blender_bytes": 304097
+      },
+      "dimensions_m": {
+        "width": 0.7836,
+        "depth": 0.5545,
+        "height": 0.632
+      },
+      "markers": {
+        "RAIL_ATTACH": {
+          "blender_xyz_m": [
+            0,
+            0,
+            0.5655
+          ],
+          "gltf_xyz_m": [
+            0,
+            0.5655,
+            0
+          ]
+        },
+        "HOIST_PICK": {
+          "blender_xyz_m": [
+            0,
+            0,
+            0.41
+          ],
+          "gltf_xyz_m": [
+            0,
+            0.41,
+            0
+          ]
+        },
+        "FRONT": {
+          "blender_xyz_m": [
+            0,
+            -0.276,
+            0
+          ],
+          "gltf_xyz_m": [
+            0,
+            0,
+            0.276
+          ]
+        }
+      },
+      "source": {
+        "primary": "https://www.muratec.com/cfa/products/trans.php",
+        "mechanism": "https://patents.google.com/patent/US20120000875A1/en",
+        "evidence": "Muratec 装机图右上方 251 号车。侧面护壳、独立端板、中央料盒开口和下底盘取自同一实物观察。尺寸按 300 mm FOUP 比例拟合，轨旁与不可见内部为展示用几何。"
+      },
+      "revision": "photo_rebuild_2026-12",
+      "redistribution": {
+        "provenance": "Project-authored geometry"
+      }
+    },
+    "oht_rail_straight": {
+      "label": "OHT 直轨",
+      "dimensions_m": {
+        "width": 2.0,
+        "depth": 0.274,
+        "height": 0.141
+      },
+      "files": {
+        "glb": "GLB/amhs/oht_rail_straight.glb",
+        "blender": "Blender/amhs/oht_rail_straight.blend",
+        "glb_bytes": 412980,
+        "blender_bytes": 122976
+      },
+      "category": "amhs",
+      "markers": {
+        "RAIL_START": {
+          "blender_xyz_m": [
+            -1.0,
+            0.0,
+            0.0
+          ],
+          "gltf_xyz_m": [
+            -1.0,
+            0.0,
+            -0.0
+          ]
+        },
+        "RAIL_END": {
+          "blender_xyz_m": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "gltf_xyz_m": [
+            1.0,
+            0.0,
+            -0.0
+          ]
+        },
+        "FRONT": {
+          "blender_xyz_m": [
+            0.0,
+            -0.137,
+            0.0
+          ],
+          "gltf_xyz_m": [
+            0.0,
+            0.0,
+            0.137
+          ]
+        }
+      },
+      "note": "2 米参考直轨，含两端节点。实际轨段从数据端点生成姿态和长度。",
+      "revision": "photo_final_2026-12",
+      "photo_evidence": [
+        {
+          "title": "Daifuku 101 搬运车与吊轨",
+          "publisher": "Daifuku",
+          "source_page": "https://www.daifuku.com/ir/assets/25_full_e.pdf#page=49",
+          "media_url": "https://www.daifuku.com/ir/assets/25_full_e.pdf",
+          "angle": "Daifuku Cleanway · 吊轨下侧和车体",
+          "reference_type": "同类实物",
+          "kind": "physical_photograph",
+          "size_px": [
+            1155,
+            422
+          ],
+          "source_pdf_page": 49,
+          "note": null,
+          "sha256": "4e8304274f3685ba24a700fbdbd3b6f31f01594621e97a62d5edd2bf5bf2adca"
+        },
+        {
+          "title": "Murata OHT 样车与轨道",
+          "publisher": "Muratec",
+          "source_page": "https://www.muratec.com/cfa/products/trans.php",
+          "media_url": "https://www.muratec.com/cfa/assets/img/products/trans/img1.png",
+          "angle": "Muratec · 弯轨与小车近景",
+          "reference_type": "同类实物",
+          "kind": "physical_photograph",
+          "size_px": [
+            910,
+            640
+          ],
+          "source_pdf_page": null,
+          "note": null,
+          "sha256": "e7392f8b11ec7aa6afb7bd2c8e6ab8881b6dfcad4bdb28dc4f7f6bc93c67fe66"
+        },
+        {
+          "title": "Murata OHT 装机环境",
+          "publisher": "Muratec",
+          "source_page": "https://www.muratec.com/cfa/products/trans.php",
+          "media_url": "https://www.muratec.com/cfa/assets/img/products/trans/img2.png",
+          "angle": "Muratec · 多车和吊挂系统",
+          "reference_type": "同类实物",
+          "kind": "physical_photograph",
+          "size_px": [
+            910,
+            640
+          ],
+          "source_pdf_page": null,
+          "note": null,
+          "sha256": "81deee96f001276dc2f61138aaf2d412f73079cfa154de4aae6b92e66ad1c4e2"
+        },
+        {
+          "title": "OHT 轨道",
+          "publisher": "Daifuku",
+          "source_page": "https://www.daifuku.com/ir/assets/pdf/library/annualreport/profile/profile2021_en.pdf#page=13",
+          "media_url": null,
+          "angle": "斜仰看轨道截面和吊架",
+          "reference_type": "同类实物",
+          "kind": "physical_photograph",
+          "size_px": [
+            200,
+            124
+          ],
+          "source_pdf_page": 13,
+          "note": null,
+          "sha256": "848a08d9e8fff3ea6bc33461adbf3a5c3c2deda46cd21efbbe3d653ddc5b6707"
+        },
+        {
+          "title": "OHT 轨道",
+          "publisher": "Daifuku",
+          "source_page": "https://www.daifuku.com/ir/assets/25_full_e.pdf#page=49",
+          "media_url": null,
+          "angle": "吊轨下侧与小车",
+          "reference_type": "同类实物",
+          "kind": "physical_photograph",
+          "size_px": [
+            681,
+            406
+          ],
+          "source_pdf_page": 49,
+          "note": null,
+          "sha256": "9851cf7f8381509d1de17f44ec0bb41dbdb2dcb122211408072773ae7777f4e6"
+        }
+      ],
+      "source": {
+        "page": "https://www.muratec.com/cfa/products/trans.php",
+        "publisher": "Muratec",
+        "evidence": "按 Muratec 装机轨道补齐导轨槽、母线护罩、吊架和拼接螺栓。项目 2 m 轨段、端点和 OHT 轮缘接触尺寸仍按原设计。",
+        "reference_basis": "未核实轨型材断面尺寸。项目轨迹和长度以 A2 既有路网为准，照片决定外观与安装层次。",
+        "supporting_pages": [
+          "https://www.daifuku.com/ir/assets/25_full_e.pdf#page=49",
+          "https://www.muratec.com/cfa/products/trans.php",
+          "https://www.daifuku.com/ir/assets/pdf/library/annualreport/profile/profile2021_en.pdf#page=13"
+        ]
+      },
+      "redistribution": {
+        "provenance": "Project-authored geometry"
+      }
+    },
+    "foup_300": {
+      "label": "300 mm FOUP 晶圆盒",
+      "category": "amhs",
+      "files": {
+        "glb": "GLB/amhs/foup_300.glb",
+        "blender": "Blender/amhs/foup_300.blend",
+        "glb_bytes": 2142744,
+        "blender_bytes": 234431
+      },
+      "dimensions_m": {
+        "width": 0.416,
+        "depth": 0.333,
+        "height": 0.335
+      },
+      "markers": {
+        "HOIST_PICK": {
+          "blender_xyz_m": [
+            0,
+            0,
+            0.335
+          ],
+          "gltf_xyz_m": [
+            0,
+            0.335,
+            0
+          ]
+        },
+        "DOCK_BOTTOM": {
+          "blender_xyz_m": [
+            0,
+            0.011,
+            0
+          ],
+          "gltf_xyz_m": [
+            0,
+            0,
+            -0.011
+          ]
+        },
+        "FRONT": {
+          "blender_xyz_m": [
+            0,
+            -0.1665,
+            0
+          ],
+          "gltf_xyz_m": [
+            0,
+            0,
+            0.1665
+          ]
+        }
+      },
+      "source": {
+        "primary": "https://www.entegris.com/content/dam/product-assets/spectrafoups/datasheet-spectrafoups.pdf#page=2",
+        "evidence": "Entegris Spectra 实物照。目录外形 416 × 333 × 335 mm。门面肋格、锁槽、门框、侧提把与顶部抓取法兰按照片描绘，底部定位槽形状为装配示意。"
+      },
+      "revision": "photo_rebuild_2026-12",
+      "redistribution": {
+        "provenance": "Project-authored geometry"
+      }
+    },
+    "load_port": {
+      "label": "FOUP 装载端口",
+      "dimensions_m": {
+        "width": 0.507,
+        "depth": 0.746,
+        "height": 1.552
+      },
+      "files": {
+        "glb": "GLB/amhs/load_port.glb",
+        "blender": "Blender/amhs/load_port.blend",
+        "glb_bytes": 560192,
+        "blender_bytes": 180784
+      },
+      "category": "amhs",
+      "markers": {
+        "FOUP_DOCK": {
+          "blender_xyz_m": [
+            0.0,
+            -0.18,
+            1.006
+          ],
+          "gltf_xyz_m": [
+            0.0,
+            1.006,
+            0.18
+          ]
+        },
+        "FRONT": {
+          "blender_xyz_m": [
+            0.0,
+            -0.373,
+            0.0
+          ],
+          "gltf_xyz_m": [
+            0.0,
+            0.0,
+            0.373
+          ]
+        }
+      },
+      "note": "包含竖直门板、对接托盘和可识别的 FOUP 停靠点。",
+      "refinement": "Rebuilt with a brushed backplate, gasket seam, guided load door, sliding rails and kinematic seat.",
+      "revision": "photo_final_2026-12",
+      "photo_evidence": [
+        {
+          "title": "FOUP 装载端口",
+          "publisher": "Fortrend",
+          "source_page": "https://www.fortrend.com/Data/fortrend/upload/file/20250508/SEMICONDUCTOR%20CORE%20COMPONENTS.pdf#page=15",
+          "media_url": null,
+          "angle": "侧前方外观 · 门和突出的加载托盘",
+          "reference_type": "同类实物",
+          "kind": "physical_photograph",
+          "size_px": [
+            263,
+            541
+          ],
+          "source_pdf_page": 15,
+          "note": null,
+          "sha256": "edb99948d020429bab26832985ff85d6d216f802178677e8703ca84ecae95804"
+        }
+      ],
+      "source": {
+        "page": "https://www.fortrend.com/Data/fortrend/upload/file/20250508/SEMICONDUCTOR%20CORE%20COMPONENTS.pdf#page=15",
+        "publisher": "Fortrend",
+        "evidence": "用 Fortrend 实物图的窄柱、突出台面和双锁匙门板重建。托盘设置定位销、传感器、到位弹性垫、停机操作和两层密封框。门内部和托盘机构是布局演示用外观层级。",
+        "reference_basis": "Hirata KWF-12EI 工业同类件的标称尺寸，照片与尺寸源属于不同品牌。",
+        "supporting_pages": [
+          "https://www.fortrend.com/Data/fortrend/upload/file/20250508/SEMICONDUCTOR%20CORE%20COMPONENTS.pdf#page=15"
+        ]
+      },
+      "redistribution": {
+        "provenance": "Project-authored geometry"
+      }
+    },
+    "dry_etch_icp": {
+      "label": "干法刻蚀机",
+      "category": "process",
+      "files": {
+        "glb": "GLB/process/dry_etch_icp.glb",
+        "blender": "Blender/process/dry_etch_icp.blend",
+        "glb_bytes": 5350016,
+        "blender_bytes": 953066
+      },
+      "dimensions_m": {
+        "width": 2.421,
+        "depth": 1.617,
+        "height": 1.8545
+      },
+      "markers": {
+        "FRONT": {
+          "blender_xyz_m": [
+            0,
+            -0.8085,
+            0
+          ],
+          "gltf_xyz_m": [
+            0,
+            0,
+            0.8085
+          ]
+        },
+        "LOADLOCK_VIEW": {
+          "blender_xyz_m": [
+            -0.49,
+            -0.4255,
+            1.164
+          ],
+          "gltf_xyz_m": [
+            -0.49,
+            1.164,
+            0.4255
+          ]
+        },
+        "RACK_DISPLAY": {
+          "blender_xyz_m": [
+            0.894,
+            -0.2255,
+            1.522
+          ],
+          "gltf_xyz_m": [
+            0.894,
+            1.522,
+            0.2255
+          ]
+        }
+      },
+      "mesh_objects": 323,
+      "source": {
+        "page": "https://nanofab.ucsd.edu/new-tool-announcement_deep-si-and-ale-etching/",
+        "usage": "参照 UCSD 安装照改进孔板、螺钉、接缝和独立控制柜。内部参考同系列 USC 开盖照片。"
+      },
+      "revision": "photo_final_2026-12",
+      "note": "参照 UCSD 安装照改进孔板、螺钉、接缝和独立控制柜。内部参考同系列 USC 开盖照片。",
+      "photo_evidence": [
+        {
+          "title": "Oxford Cobra 300 装机外观",
+          "publisher": "UC San Diego Nano3",
+          "source_page": "https://nanofab.ucsd.edu/new-tool-announcement_deep-si-and-ale-etching/",
+          "media_url": "https://nanofab.ucsd.edu/wp-content/uploads/2025/07/Cobra-300-768x564.png",
+          "angle": "UCSD 同型号 · 装机侧前方",
+          "reference_type": "同型号",
+          "kind": "physical_photograph",
+          "size_px": [
+            768,
+            564
+          ],
+          "source_pdf_page": null,
+          "note": null,
+          "sha256": "52581479091a7ed8718c4616f38f111e6c42d0ba133509532327739e1c2930b8"
+        },
+        {
+          "title": "Oxford Silicon Cobra 装机外观",
+          "publisher": "NIST",
+          "source_page": "https://www.nist.gov/image/oxford-silicon-plasmapro-100-cobra-etcher",
+          "media_url": "https://www.nist.gov/sites/default/files/images/2025/05/13/Oxford-Silicon-PlasmaPro-100-Cobra-etcher.jpg",
+          "angle": "NIST 同系列 · 前斜侧视",
+          "reference_type": "同系列",
+          "kind": "physical_photograph",
+          "size_px": [
+            1012,
+            1340
+          ],
+          "source_pdf_page": null,
+          "note": null,
+          "sha256": "29a2d00fbe4195ec4166704e19b1a7b4c60e6944fcccd6b90ec52409a418bc3c"
+        },
+        {
+          "title": "Oxford Cobra 装机外观",
+          "publisher": "EPFL CMi",
+          "source_page": "https://www.epfl.ch/research/facilities/cmi/equipment/etching/oxford-plasmapro100-cobra/",
+          "media_url": "https://www.epfl.ch/research/facilities/cmi/wp-content/uploads/2023/07/Cobra_Oxford_00.jpg",
+          "angle": "EPFL 同系列 · 正面和独立工作站",
+          "reference_type": "同系列",
+          "kind": "physical_photograph",
+          "size_px": [
+            512,
+            640
+          ],
+          "source_pdf_page": null,
+          "note": null,
+          "sha256": "8fbed2badc024e711e86c10b076366823377959a4efff4ac168fc975c61293cd"
+        },
+        {
+          "title": "Cobra 100 原机侧前方",
+          "publisher": "University of Florida NRF",
+          "source_page": "https://nrf.aux.eng.ufl.edu/_files/documents/2732.pdf#page=1",
+          "media_url": "https://nrf.aux.eng.ufl.edu/_files/documents/2732.pdf",
+          "angle": "Florida 同系列 · 正面和壁挂操作台",
+          "reference_type": "同系列",
+          "kind": "physical_photograph",
+          "size_px": [
+            960,
+            980
+          ],
+          "source_pdf_page": 1,
+          "note": null,
+          "sha256": "34d11dbde08e329e316ae1922f519e098b2ae5b588552acebc63880fdc9ca8db"
+        },
+        {
+          "title": "Cobra 装载腔开盖局部",
+          "publisher": "University of Southern California",
+          "source_page": "https://bpb-us-w1.wpmucdn.com/sites.usc.edu/dist/a/194/files/2023/08/III-V-Quick-Start-Guide-April-2023.pdf#page=1",
+          "media_url": "https://bpb-us-w1.wpmucdn.com/sites.usc.edu/dist/a/194/files/2023/08/III-V-Quick-Start-Guide-April-2023.pdf",
+          "angle": "USC 同系列 · 台面和装载腔开盖",
+          "reference_type": "同系列",
+          "kind": "physical_photograph",
+          "size_px": [
+            827,
+            760
+          ],
+          "source_pdf_page": 1,
+          "note": null,
+          "sha256": "a3302cb584c02862a17796caf160995055a7062540eeebe1630e6513cc3f31c5"
+        },
+        {
+          "title": "SPTS Rapier 刻蚀机后侧",
+          "publisher": "EPFL CMi",
+          "source_page": "https://www.epfl.ch/research/facilities/cmi/organisation/photo-gallery/",
+          "media_url": "https://www.epfl.ch/research/facilities/cmi/wp-content/uploads/2024/03/EPFL-CMi_SPTS_Rapier_DSE_-_Plasma_etcher_-_Fluorine_chemistry_H_Back-1024x768.jpg",
+          "angle": "EPFL 同工艺 · SPTS Rapier 后侧走线",
+          "reference_type": "同工艺",
+          "kind": "physical_photograph",
+          "size_px": [
+            1024,
+            768
+          ],
+          "source_pdf_page": null,
+          "note": null,
+          "sha256": "a2ceb00b0438425933f9fd4788764a99705938fd2e6be84741edbcab8c943ef0"
+        }
+      ],
+      "redistribution": {
+        "provenance": "Project-authored geometry"
+      }
+    },
+    "cmp_polisher": {
+      "label": "CMP 抛光机",
+      "dimensions_m": {
+        "width": 1.1,
+        "depth": 1.17,
+        "height": 1.88
+      },
+      "files": {
+        "glb": "GLB/process/cmp_polisher.glb",
+        "blender": "Blender/process/cmp_polisher.blend",
+        "glb_bytes": 1505040,
+        "blender_bytes": 395885
+      },
+      "category": "process",
+      "markers": {
+        "FRONT": {
+          "blender_xyz_m": [
+            0.0,
+            -0.585,
+            0.0
+          ],
+          "gltf_xyz_m": [
+            0.0,
+            0.0,
+            0.585
+          ]
+        }
+      },
+      "note": "G&P POLI-500 AC front and validated platen photographs; installed side enclosure from UC Davis. View glazing is hinged in Blender; stage uses the closed configuration.",
+      "source": {
+        "page": "https://s3-alliance.com/wp-content/uploads/2017/04/POLI-500-n-POLI-762_Introduction-short120528.pdf#page=2",
+        "publisher": "G&P Technology, hosted by S3 Alliance",
+        "usage": "G&P POLI-500 AC front and validated platen photographs; installed side enclosure from UC Davis. View glazing is hinged in Blender; stage uses the closed configuration."
+      },
+      "revision": "photo_final_2026-12",
+      "photo_evidence": [
+        {
+          "title": "POLI-500 AC 厂商正面整机",
+          "publisher": "G&P Technology, hosted by S3 Alliance",
+          "source_page": "https://s3-alliance.com/wp-content/uploads/2017/04/POLI-500-n-POLI-762_Introduction-short120528.pdf#page=2",
+          "reference_type": "同型号"
+        },
+        {
+          "title": "POLI-500 AC 抛光工位特写",
+          "publisher": "G&P Technology, hosted by S3 Alliance",
+          "source_page": "https://s3-alliance.com/wp-content/uploads/2017/04/POLI-500-n-POLI-762_Introduction-short120528.pdf#page=2",
+          "reference_type": "同型号"
+        },
+        {
+          "title": "UC Davis POLI-500 安装实拍",
+          "publisher": "University of California, Davis Center for Nano-MicroManufacturing",
+          "source_page": "https://cnm2.ucdavis.edu/equipment/gp-poli-500-chemical-mechanical-polisher",
+          "reference_type": "同系列"
+        }
+      ],
+      "redistribution": {
+        "provenance": "Project-authored geometry"
+      }
+    }
+  },
+  "quality_reference": "参考资产/SimReady工业资产拆解/Blender读入统计.json"
+}

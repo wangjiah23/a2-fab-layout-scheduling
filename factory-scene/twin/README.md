@@ -2,6 +2,12 @@
 
 本目录把组员的模块化 Blender 场景导出为 GLB，用于厂区浏览和搬运回放。打开生成的 HTML 后，点击「全屏」进入汇报视图。左侧 Bay 柱图可定位生产区。
 
+## 下载模型
+
+[`models/`](models/) 提供 OHT 小车、直轨、300 mm FOUP、装载口、刻蚀机和 CMP 六组独立模型。每组都有可编辑的 Blender 工程和自带材质的 GLB。使用 [`asset_catalog.json`](models/asset_catalog.json) 查看尺寸、定位锚点和来源，也可把该文件传给渲染脚本的 `--assets`，搭配引用这些模型的场景数据。
+
+需要其他机台、厂务和 B19 离子注入机变体时，可下载组员发布的完整公开模型库。生成五套布局的精模工作台时，按下文使用组员的完整本地工程。 [下载公开模型库 ZIP](https://github.com/wangjiah23/a2-fab-layout-scheduling/releases/download/factory-scene-assets-v1/factory-scene-assets-v1-public.zip) · [公开发行与来源记录](https://github.com/wangjiah23/a2-fab-layout-scheduling/releases/tag/factory-scene-assets-v1)
+
 ## 布局与搬运工作台
 
 工作台内可切换组员已有的五个布局。SMAT2022 提供原始、PPO 和 LP 启发式，北区提供原始和 PPO。每套方案带对应的厂区、设备分配和验证记录。切换菜单的页面都在工作台目录内，把目录整体复制即可离线使用。
