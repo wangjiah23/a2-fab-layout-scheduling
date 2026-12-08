@@ -116,6 +116,7 @@ h1 { font-size: clamp(19px, 2.05vw, 34px); line-height: 1.2; letter-spacing: .12
 
 .distribution { flex: 1; display: flex; flex-direction: column; }
 .bay-chart { flex: 1; display: grid; grid-auto-rows: minmax(25px, 1fr); gap: 2px; margin-top: 10px; }
+.bay-chart.long { min-height: 0; max-height: clamp(130px, calc(100vh - 622px), 455px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: #416780 transparent; }
 .bay-row, .route-row { width: 100%; border: 1px solid transparent; border-radius: 4px; color: var(--muted); background: transparent; text-align: left; }
 .bay-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) 22px; align-items: center; gap: 7px; padding: 4px 5px; font: 12px/1.3 var(--mono); }
 .bay-row span:last-child, .route-row b { text-align: right; color: var(--text); }
@@ -132,13 +133,14 @@ h1 { font-size: clamp(19px, 2.05vw, 34px); line-height: 1.2; letter-spacing: .12
 .canvas, .map-labels { position: absolute; inset: 0; }
 .canvas canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
 .canvas canvas:active { cursor: grabbing; }
+.canvas canvas.room-view { cursor: default; }
 .stage-top, .stage-bottom { display: flex; position: absolute; left: 11px; right: 11px; align-items: center; gap: 6px; justify-content: space-between; pointer-events: none; }
 .stage-top { top: 11px; z-index: 2; }
 .stage-bottom { bottom: 10px; }
 .stage-title { display: flex; align-items: center; gap: 7px; border: 1px solid #34536b; border-radius: 4px; background: #0c1c2d; padding: 6px 8px; }
 .stage-title h2 { font-size: 11px; white-space: nowrap; }
 #bay-tag { color: var(--accent); font: 10px var(--mono); white-space: nowrap; }
-.selector { display: inline-flex; gap: 2px; padding: 3px; border-radius: 5px; border: 1px solid #345b78; background: #0c1b2dec; pointer-events: auto; }
+.selector { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; padding: 3px; border-radius: 5px; border: 1px solid #345b78; background: #0c1b2dec; pointer-events: auto; }
 .selector button { border: 1px solid transparent; border-radius: 3px; background: transparent; padding: 4px 9px; color: #c3d9ea; white-space: nowrap; font-size: 12px; }
 .selector button:hover:not(:disabled) { background: #1d3c54; }
 .selector button[aria-pressed=true] { border-color: #477d9b; background: #234963; color: #d9f7ff; }
@@ -163,6 +165,7 @@ h1 { font-size: clamp(19px, 2.05vw, 34px); line-height: 1.2; letter-spacing: .12
 .current[data-phase=done] strong { color: var(--teal); }
 .current > span:last-child { grid-column: 1 / -1; font: 11px/1.4 var(--mono); color: #c4e1f1; overflow-wrap: anywhere; }
 .operations { list-style: none; padding: 0; margin-top: 8px; display: grid; gap: 3px; }
+.story.native .operations { max-height: clamp(73px, calc(100vh - 749px), 150px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: #416780 transparent; }
 .operations button { display: grid; grid-template-columns: 23px minmax(0, 1fr) auto; align-items: center; gap: 6px; width: 100%; padding: 4px 5px; border: 1px solid #28435c; border-radius: 3px; background: #0d1c2c; text-align: left; font: 11px/1.3 var(--mono); }
 .operations button:hover { border-color: #6ec1e4; }
 .operations button[aria-current=step] { background: #1b3a54; border-color: #456f8c; color: #d6f6ff; }
@@ -174,6 +177,8 @@ h1 { font-size: clamp(19px, 2.05vw, 34px); line-height: 1.2; letter-spacing: .12
 .route-row { display: grid; align-content: center; gap: 4px; padding: 4px 5px; }
 .route-row > span:first-child { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; font: 10px/1.35 var(--mono); }
 .route-row .bar-track { height: 4px; }
+.route-chart.metrics .route-row { cursor: default; }
+.route-chart.metrics .route-row:hover { color: var(--muted); border-color: transparent; background: transparent; }
 .route-row[aria-current=true] .bar-track i { background: linear-gradient(90deg, #3689c7, #83e8f9); }
 .time-share { margin-top: 8px; padding-top: 9px; border-top: 1px solid #29455d; display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 11px; align-items: center; }
 .time-donut {
@@ -197,6 +202,7 @@ h1 { font-size: clamp(19px, 2.05vw, 34px); line-height: 1.2; letter-spacing: .12
 .time-share dd { font: 10px/1.35 var(--mono); color: var(--text); }
 .fields { display: grid; grid-template-columns: minmax(54px, .72fr) minmax(0, 1fr); gap: 7px; margin-top: 9px; }
 .fields label { display: grid; gap: 4px; color: var(--muted); font-size: 11px; }
+.camera-preset { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 7px; margin-top: 8px; color: var(--muted); font-size: 11px; }
 select, .secondary, .primary { min-height: 29px; border: 1px solid #3c607d; border-radius: 4px; padding: 3px 8px; background: #132942; font-size: 12px; }
 .secondary:hover, select:hover { background: #1c3b58; border-color: #65abc9; }
 .station-id { display: flex; gap: 6px; align-items: baseline; justify-content: space-between; margin-top: 9px; color: #e5f4ff; font: 15px/1.3 var(--mono); overflow-wrap: anywhere; }
@@ -217,6 +223,7 @@ output { color: #ceebf8; font: 12px/1.35 var(--mono); }
 .timeline-track { position: relative; height: 18px; margin-top: 7px; }
 .timeline-bands { position: absolute; inset: 6px 7px; border-radius: 2px; background: #314b62; overflow: hidden; }
 .timeline-bands span { position: absolute; top: 0; height: 100%; background: #63d6f1; box-shadow: 0 0 7px #63d6f18c; }
+.timeline-bands .cue { width: 2px; }
 #seek { appearance: none; position: absolute; inset: 0; width: 100%; margin: 0; cursor: pointer; background: transparent; }
 #seek::-webkit-slider-runnable-track { height: 6px; }
 #seek::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -4px; background: #ccf6ff; border: 2px solid #2a7cab; border-radius: 50%; box-shadow: 0 0 10px #69e1f66b; }
@@ -229,6 +236,11 @@ output { color: #ceebf8; font: 12px/1.35 var(--mono); }
 @media (max-width: 1040px) {
   .workspace { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "stage stage" "timeline timeline" "left right" "notes notes"; }
   .stage { min-height: clamp(355px, 54vw, 540px); }
+  .story.native .operations { max-height: none; }
+}
+@media (min-width: 1041px) and (max-height: 820px) {
+  .panel { padding-block: 9px; }
+  .column { gap: 9px; }
 }
 @media (max-width: 570px) {
   .masthead { grid-template-columns: 1fr auto; gap: 2px 8px; }

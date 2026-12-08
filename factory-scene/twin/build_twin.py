@@ -1,7 +1,9 @@
 """Generate a read-back-verified modular Blender scene and browser twin inputs."""
 
 import argparse
+import hashlib
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -16,6 +18,12 @@ from transport import transport_replay
 
 NORTH_REV = '8303d7287fbd34ee8105419f5569d1a863540181'
 NORTH_PREFIX = 'rl/data/factories/north-cell'
+
+KEYFRAMES = (
+    ('approach', '沿轨进站'), ('source_stop', '停在源站'), ('clearance', '准备横移'),
+    ('slide_extended', '横移到机台'), ('lowering', '吊具下降'), ('seated', 'FOUP 落座'),
+    ('released', '抓手释放'), ('hoist_clear', '吊具回升'), ('stowed', '空车离站'),
+)
 
 
 def blender_job(runtime, script, options, log_dir, name):
@@ -52,6 +60,48 @@ def north_inputs(output):
     return path, recipe, operations
 
 
+def full_twin(local, output, runtime):
+    if (local / 'local').is_dir():
+        local = local / 'local'
+    full = local / 'showcase/full'
+    source = full / '场景数据/SMAT2022_LVHM_E.json'
+    blend = full / 'SMAT2022_原始布局.blend'
+    assets = local / 'assets/finished/asset_catalog.json'
+    transfer = read_json(local / 'showcase/b19/交接几何验证.json')
+    blender_job(runtime, ROOT / 'scripts/verify_scene.py',
+                ['--blend', blend, '--scene', source, '--assets', assets, '--expect-b19'],
+                output, '03 Blender readback')
+    info_path = output / 'original-info.json'
+    blender_job(runtime, HERE / 'export_glb.py',
+                [blend, output / 'factory.glb', '--original-info', info_path], output, '04 glTF export')
+    info = read_json(info_path)
+    report = info['report']
+    animation = info['animation']
+    frames = animation['markers']
+    if transfer['frames'] != frames or transfer['animated_fps'] != animation['fps']:
+        raise ValueError('The B19 validation record does not match the scene keyframes')
+    scene = read_json(source)
+    port = next(row for row in scene['ports'] if row['name'] == transfer['station_id'])
+    if (port['source_equipment'], port['rail_id']) != (transfer['tool'], transfer['source_rail']):
+        raise ValueError('The B19 handoff station does not match the source rail data')
+
+    metadata = transport_replay(source, None, None, [])
+    start, finish, fps = (animation[k] for k in ('first', 'last', 'fps'))
+    transfer.update(first=start, last=finish, fps=fps,
+                    cues=[dict(frame=frames[key], label=label) for key, label in KEYFRAMES])
+    digest = hashlib.sha256(blend.read_bytes()).hexdigest()
+    metadata.update(title='SMAT2022 全厂', end=(finish - start) / fps,
+                    transfer=transfer, cameras=info['cameras'], overviewScene=info['overviewScene'],
+                    architecture=report['bay_fit_out'], starter_assets=False, blend_sha256=digest)
+    write_json(output / 'twin.json', metadata)
+    write_json(output / 'report.json', report)
+    shutil.copy2(source, output / 'scene.json')
+    shutil.copy2(blend, output / 'factory.blend')
+    print(json.dumps({key: report[key] for key in ('production_equipment', 'production_bays', 'fixed_equipment',
+                                                  'rail_links', 'source_ports', 'b19_handoff_available')}), flush=True)
+    print(output, flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--blender', default='blender', help='Blender 5.3 executable')
@@ -60,16 +110,23 @@ def main():
     parser.add_argument('--assets', type=Path, help='Own asset_catalog.json')
     parser.add_argument('--layout', type=Path)
     parser.add_argument('--b19-reference', type=Path)
+    parser.add_argument('--complete-local', type=Path,
+                        help='Team member’s complete local project, with the original full-plant Blender file')
     parser.add_argument('--output', required=True, type=Path)
     args = parser.parse_args()
     if bool(args.scene) != bool(args.assets):
         parser.error('--scene and --assets must be supplied together for an external scene')
+    if args.complete_local and (args.scene or args.layout or args.b19_reference or args.case != 'north'):
+        parser.error('--complete-local uses the team’s verified original scene and layout')
     runtime = [
         args.blender, '--background', '--factory-startup', '--disable-autoexec',
         '--python-exit-code', '1', '--python',
     ]
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
+    if args.complete_local:
+        full_twin(args.complete_local.resolve(), output, runtime)
+        return
     recipe, operations = None, []
     if args.scene:
         scene, assets = args.scene.resolve(), args.assets.resolve()

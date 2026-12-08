@@ -57,6 +57,9 @@
           <button data-view="plant" type="button" aria-pressed="true">总览</button>
           <button data-view="bay" type="button" aria-pressed="false">Bay</button>
           <button data-view="station" type="button" aria-pressed="false">工位</button>
+          <button data-view="aisle" type="button" aria-pressed="false" hidden>走廊</button>
+          <button data-view="service" type="button" aria-pressed="false" hidden>夹道</button>
+          <button data-view="handoff" type="button" aria-pressed="false" hidden>B19 交接</button>
           <button data-view="follow" type="button" aria-pressed="false">跟车</button>
         </div>
       </div>
@@ -65,24 +68,24 @@
       <div id="loading" role="status" class="loading">正在加载厂区模型…</div>
       <div class="stage-bottom">
         <div id="legend" class="legend" hidden><i></i>当前 OHT 路线</div>
-        <span class="orbit-help">拖动旋转 · 滚轮缩放</span>
+        <span class="orbit-help" id="orbit-help">拖动旋转 · 滚轮缩放</span>
       </div>
     </section>
 
     <aside class="column right" aria-label="运行回放与定位">
       <section id="story" class="panel story">
-        <div class="panel-heading"><h2>批次流程</h2><span id="recipe"></span></div>
+        <div class="panel-heading"><h2 id="story-title">批次流程</h2><span id="recipe"></span></div>
         <div class="current" id="current">
-          <span class="lot-label">LOT-01</span>
+          <span class="lot-label" id="lot-label">LOT-01</span>
           <strong id="phase">—</strong>
           <span id="movement">—</span>
         </div>
         <ol id="operations" class="operations"></ol>
       </section>
       <section id="routes-panel" class="panel routes">
-        <div class="panel-heading"><h2>OHT 搬运路段</h2><span>m</span></div>
+        <div class="panel-heading"><h2 id="routes-title">OHT 搬运路段</h2><span>m</span></div>
         <div id="route-chart" class="route-chart"></div>
-        <div class="time-share">
+        <div class="time-share" id="time-share">
           <div class="time-donut" id="time-donut">
             <b id="move-share">—</b><span>搬运占比</span>
           </div>
@@ -98,6 +101,7 @@
           <label for="bay"><span>Bay</span><select id="bay"></select></label>
           <label for="machine"><span>机台</span><select id="machine"></select></label>
         </div>
+        <label id="preset-field" class="camera-preset" for="preset" hidden><span>室内镜头</span><select id="preset"></select></label>
         <div class="station-id"><b id="name">—</b><span id="slot"></span></div>
         <dl class="station-specs">
           <div><dt>机组</dt><dd id="group">—</dd></div>
@@ -110,8 +114,8 @@
       <div class="timeline-controls">
         <h2>回放时间轴</h2>
         <button id="play" type="button" class="primary">▶ 播放</button>
-        <button data-handoff="load" type="button" class="secondary">装载近景</button>
-        <button data-handoff="arrive" type="button" class="secondary">卸载近景</button>
+        <button id="seek-load" data-handoff="load" type="button" class="secondary">装载近景</button>
+        <button id="seek-arrive" data-handoff="arrive" type="button" class="secondary">卸载近景</button>
         <label class="sr" for="speed">播放倍速</label>
         <select id="speed" title="播放倍速"><option value="1">1×</option><option value="4" selected>4×</option><option value="30">30×</option><option value="300">300×</option></select>
         <div class="timeline-clock"><span>仿真时刻</span><output id="clock">—</output></div>

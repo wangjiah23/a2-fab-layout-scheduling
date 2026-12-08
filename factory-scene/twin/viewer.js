@@ -6,6 +6,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+import { installFactoryGeometry } from './factory_geometry.js';
 
 const el = id => document.getElementById(id);
 const point = coords => new THREE.Vector3(...coords);
@@ -15,6 +16,16 @@ const clock = value => {
   return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
     .map(n => String(n).padStart(2, '0')).join(':');
 };
+const roomModes = new Set(['aisle', 'service', 'handoff']);
+const roomPresets = [
+  ['A2:aisle', 'A2 · 刻蚀区'],
+  ['A20:aisle', 'A20 · 热处理区'],
+  ['B3:aisle', 'B3 · 光刻区'],
+  ['B17:aisle', 'B17 · 湿法区'],
+  ['B20:aisle', 'B20 · 离子注入区'],
+  ['B18:service', 'B18 · 共享维护夹道'],
+  ['B19:handoff', 'B19 · FOUP 交接'],
+];
 const palette = {
   body: new THREE.MeshStandardMaterial({ color: 0xe3eef5, metalness: .24, roughness: .28 }),
   dark: new THREE.MeshStandardMaterial({ color: 0x233645, metalness: .37, roughness: .31 }),
@@ -25,7 +36,12 @@ const unitBox = new THREE.BoxGeometry();
 const rounded = new RoundedBoxGeometry(1, 1, 1, 2, .10);
 
 async function expand(id) {
-  const bytes = Uint8Array.from(atob(el(id).textContent), char => char.charCodeAt(0));
+  const node = el(id);
+  const encoded = node.textContent;
+  const bytes = typeof Uint8Array.fromBase64 === 'function'
+    ? Uint8Array.fromBase64(encoded)
+    : Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
+  node.remove();
   return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }
 
@@ -54,7 +70,27 @@ function carrier(scene) {
   return { frame, cargo, straps };
 }
 
-function createView(model, data) {
+function createView(gltf, data) {
+  const model = gltf.scene;
+  const sourceCameras = new Map();
+  model.traverse(node => {
+    if (node.isPerspectiveCamera && node.userData.twin_camera) sourceCameras.set(node.userData.twin_camera, node);
+  });
+  const overviewIndex = data.overviewScene
+    ? gltf.parser.json.scenes.findIndex(scene => scene.name === data.overviewScene) : -1;
+  if (data.overviewScene && overviewIndex < 0) throw new Error('缺少全厂总览几何');
+  const updateDetail = installFactoryGeometry(model, gltf.scenes[overviewIndex]);
+  let mixer, transferAction;
+  if (data.transfer) {
+    const [clip] = gltf.animations;
+    if (!clip || Math.abs(clip.duration - data.end) > 1 / data.transfer.fps) {
+      throw new Error('B19 动画与原工程帧数不一致');
+    }
+    mixer = new THREE.AnimationMixer(model);
+    transferAction = mixer.clipAction(clip).setLoop(THREE.LoopOnce, 0);
+    transferAction.clampWhenFinished = true;
+    transferAction.play();
+  }
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -71,7 +107,8 @@ function createView(model, data) {
   scene.environmentIntensity = .56;
   environment.dispose();
   sampler.dispose();
-  scene.add(model, new THREE.HemisphereLight(0xe1f5ff, 0x6b7f9f, 1.04));
+  const ambient = new THREE.HemisphereLight(0xe1f5ff, 0x6b7f9f, 1.04);
+  scene.add(model, ambient);
   const key = new THREE.DirectionalLight(0xfff5e8, 2.42);
   const keyOffset = new THREE.Vector3(41, 116, 55);
   key.castShadow = true;
@@ -93,8 +130,14 @@ function createView(model, data) {
     layers.get(role).push(node);
     if (role === 'roof' || role === 'ports') node.visible = false;
   });
+  const overheadCasters = new Set();
+  for (const node of layers.get('roof') ?? []) {
+    node.traverse(mesh => { if (mesh.isMesh && mesh.castShadow) overheadCasters.add(mesh); });
+  }
 
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 1500);
+  const interior = new THREE.PerspectiveCamera();
+  let activeCamera = camera;
   const orbit = new OrbitControls(camera, renderer.domElement);
   orbit.enableDamping = true;
   orbit.maxPolarAngle = Math.PI * .48;
@@ -118,7 +161,7 @@ function createView(model, data) {
   ].map(point));
   scene.add(new THREE.LineLoop(border, new THREE.LineBasicMaterial({ color: 0x509abf })));
 
-  const car = carrier(scene);
+  const car = data.moves.length ? carrier(scene) : null;
   const route = new Line2(new LineGeometry(), new LineMaterial({
     color: 0x64e6ff, linewidth: 2.5, toneMapped: false, depthWrite: false,
   }));
@@ -158,6 +201,8 @@ function createView(model, data) {
     const width = host.clientWidth, tall = host.clientHeight;
     if (!width || !tall) return;
     const aspect = width / tall;
+    interior.aspect = aspect;
+    interior.updateProjectionMatrix();
     const height = Math.max(fit.x / aspect, fit.y);
     Object.assign(camera, { left: -height * aspect / 2, right: height * aspect / 2, top: height / 2, bottom: -height / 2 });
     camera.updateProjectionMatrix();
@@ -168,13 +213,12 @@ function createView(model, data) {
   new ResizeObserver(resize).observe(host);
   orbit.addEventListener('change', () => { dirty = true; });
 
-  function focusLight(center) {
-    const radius = Math.max(fit.x, fit.y) * .7 + 5;
+  function focusLight(center, radius = Math.max(fit.x, fit.y) * .7 + 5, offset = keyOffset) {
     key.target.position.copy(center);
-    key.position.copy(center).add(keyOffset);
+    key.position.copy(center).add(offset);
     Object.assign(key.shadow.camera, {
       left: -radius, right: radius, top: radius, bottom: -radius,
-      near: .5, far: keyOffset.length() + radius + 5,
+      near: .5, far: offset.length() + radius + 5,
     });
     key.shadow.camera.updateProjectionMatrix();
     key.shadow.needsUpdate = true;
@@ -182,6 +226,33 @@ function createView(model, data) {
 
   function aim(nextMode, station, equipment, carried) {
     mode = nextMode;
+    const keyCamera = mode === 'handoff' ? 'B19:handoff' : `${station}:${mode}`;
+    const room = sourceCameras.get(keyCamera);
+    activeCamera = room ? interior : camera;
+    orbit.enabled = !room;
+    grid.visible = !room;
+    ambient.intensity = room ? 1.36 : 1.04;
+    key.intensity = room ? 1.15 : 2.42;
+    key.castShadow = !!room || !data.overviewScene || mode !== 'plant';
+    for (const mesh of overheadCasters) mesh.castShadow = !room;
+    scene.environmentIntensity = room ? .76 : .56;
+    renderer.toneMappingExposure = room ? .93 : .87;
+    renderer.domElement.classList.toggle('room-view', !!room);
+    el('orbit-help').textContent = room ? '组员原相机' : '拖动旋转 · 滚轮缩放';
+    if (room) {
+      room.getWorldPosition(interior.position);
+      room.getWorldQuaternion(interior.quaternion);
+      interior.fov = room.fov;
+      interior.near = room.near;
+      interior.far = room.far;
+      // The fixtures are part of the room. Light the equipment from below the
+      // roof layer, whose opaque panels would otherwise block the browser light.
+      const direction = interior.getWorldDirection(new THREE.Vector3());
+      const focus = interior.position.clone().addScaledVector(direction, mode === 'handoff' ? 6 : 13);
+      focusLight(focus, mode === 'handoff' ? 10 : 23, new THREE.Vector3(3, 45, 4));
+      resize();
+      return;
+    }
     const current = stationById.get(equipment);
     const box = mode === 'bay' && bayBoxes.get(station) || bounds;
     const center = box.getCenter(new THREE.Vector3());
@@ -230,6 +301,11 @@ function createView(model, data) {
   }
 
   function update(current, equipment, follow) {
+    if (transferAction) {
+      transferAction.paused = false;
+      mixer.setTime(current.time);
+      if (mode === 'handoff') key.shadow.needsUpdate = true;
+    }
     if (routeIndex !== current.index) {
       routeIndex = current.index;
       const points = data.moves[routeIndex]?.path;
@@ -242,7 +318,7 @@ function createView(model, data) {
     }
     const path = moveLines[routeIndex];
     const active = current.moving && path;
-    car.frame.visible = Boolean(active);
+    if (car) car.frame.visible = Boolean(active);
     if (active) {
       // CurvePath retains the source sampled segments. The browser follows their arclength.
       const at = path.curves.length ? path.getPoint(current.progress) : point(current.move.path[0]);
@@ -267,7 +343,7 @@ function createView(model, data) {
       label = { name: 'OHT · LOT-01', position: at.clone().add(new THREE.Vector3(0, .65, 0)) };
     } else label = null;
     const slot = stationById.get(equipment);
-    marker.visible = Boolean(slot);
+    marker.visible = Boolean(slot) && activeCamera === camera;
     if (slot) {
       marker.position.copy(point(slot.position));
       marker.position.y = .06;
@@ -277,7 +353,7 @@ function createView(model, data) {
   }
 
   function pin(node, position) {
-    cameraProjection.copy(position).project(camera);
+    cameraProjection.copy(position).project(activeCamera);
     node.hidden = Math.abs(cameraProjection.x) > .89 || Math.abs(cameraProjection.y) > .84;
     if (!node.hidden) {
       node.style.left = `${50 + 50 * cameraProjection.x}%`;
@@ -286,9 +362,10 @@ function createView(model, data) {
   }
 
   function draw() {
-    orbit.update();
+    if (orbit.enabled) orbit.update();
     if (!dirty) return;
-    renderer.render(scene, camera);
+    updateDetail(activeCamera, orbit.target);
+    renderer.render(scene, activeCamera);
     const node = el('stage-label');
     node.hidden = !label;
     if (label) {
@@ -301,21 +378,27 @@ function createView(model, data) {
     }
     dirty = false;
   }
-  return { aim, update, draw, layersVisible, layers };
+  return { aim, update, draw, layersVisible, layers, sourceCameras };
 }
 
 async function main() {
   const [bytes, metadata] = await Promise.all([expand('model'), expand('data')]);
   const data = JSON.parse(new TextDecoder().decode(metadata));
-  const { scene: base } = await new GLTFLoader().parseAsync(bytes, '');
-  const view = createView(base, data);
+  const gltf = await new GLTFLoader().parseAsync(bytes, '');
+  const view = createView(gltf, data);
   const equipment = new Map(data.machines.map(row => [row.id, row]));
-  const bayMachines = new Map(data.bays.map(bay => [bay, data.machines.filter(row => row.bay === bay)]));
-  const state = { time: 0, bay: data.bays[0], selected: data.operations[0]?.machine ?? data.machines[0].id,
-    mode: 'plant', playing: false, carrier: null };
+  const orderedBays = [...data.bays].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  const bayMachines = new Map(orderedBays.map(bay => [bay, data.machines.filter(row => row.bay === bay)]));
+  const native = data.transfer;
+  const state = { time: 0, bay: orderedBays[0],
+    selected: (native && bayMachines.get('A2')?.[0].id) || data.operations[0]?.machine || data.machines[0].id,
+    mode: 'plant', playing: false, carrier: null, outsideRoof: false };
+  const roof = document.querySelector('[data-layer="roof"]');
+  const roomKey = (bay, mode) => mode === 'handoff' ? 'B19:handoff' : `${bay}:${mode}`;
+  const sourceTime = frame => (frame - native.first) / native.fps;
   const seek = el('seek');
   seek.max = data.end;
-  const replayable = data.moves.length > 0;
+  const replayable = !!native || data.moves.length > 0;
   document.title = `A2 · ${data.title}数字孪生`;
   el('title').textContent = `${data.title}数字孪生`;
   el('factory-id').textContent = data.factory;
@@ -327,10 +410,23 @@ async function main() {
   el('source-note').textContent = data.starter_assets
     ? '厂区布局、围护、厂务及轨道来自 A2 组员的模块化 Blender 场景。机台外形使用该分支公开的示例模型。'
     : '厂区布局及设备来自输入的 Blender 场景。';
-  el('replay-note').textContent = replayable ? `回放取北区 part_1 的前四道工序。OHT 沿有向轨道以 ${data.speed} m/s 匀速搬运，装卸各 ${data.handoff} s，吊具动作按示意建模。` : '';
+  el('replay-note').textContent = native
+    ? `全厂使用组员的原始布局与精模。室内镜头来自 Blender 工程，网页材质与照明采用实时渲染。B19 使用原工程的 ${native.last - native.first + 1} 帧动画，轨段为 ${native.source_rail}。`
+    : replayable ? `回放取北区 part_1 的前四道工序。OHT 沿有向轨道以 ${data.speed} m/s 匀速搬运，装卸各 ${data.handoff} s，吊具动作按示意建模。` : '';
   for (const id of ['story', 'routes-panel', 'timeline']) el(id).hidden = !replayable;
-  el('replay-mode').textContent = replayable ? '离线仿真' : '三维查看';
-  if (replayable) {
+  el('replay-mode').textContent = native ? '原始布局' : replayable ? '离线仿真' : '三维查看';
+  if (native) {
+    el('story').classList.add('native');
+    el('story-title').textContent = 'B19 交接流程';
+    el('recipe').textContent = `${native.fps} fps`;
+    el('lot-label').textContent = native.tool;
+    el('routes-title').textContent = '交接行程';
+    el('time-share').hidden = true;
+    el('seek-load').textContent = '对位近景';
+    el('seek-arrive').textContent = 'FOUP 落座';
+    el('speed').replaceChildren(new Option('0.5×', '.5'), new Option('1×', '1'), new Option('2×', '2'));
+    el('speed').value = '1';
+  } else if (replayable) {
     const travelTime = data.moves.reduce((sum, move) => sum + move.finish - move.load, 0);
     const share = (100 * travelTime / data.end).toFixed(1) + '%';
     el('time-donut').style.setProperty('--share', share);
@@ -354,6 +450,13 @@ async function main() {
     return track;
   }
 
+  function revealRow(button, list) {
+    const row = button.getBoundingClientRect();
+    const bounds = list.getBoundingClientRect();
+    if (row.top < bounds.top) list.scrollTop += row.top - bounds.top;
+    else if (row.bottom > bounds.bottom) list.scrollTop += row.bottom - bounds.bottom;
+  }
+
   function inspect(id, recenter = false) {
     const item = equipment.get(id);
     if (!item) return;
@@ -367,18 +470,31 @@ async function main() {
     el('group').textContent = item.group;
     el('port').textContent = item.port ?? '—';
     for (const button of document.querySelectorAll('.bay-row')) {
-      button.setAttribute('aria-pressed', String(button.dataset.bay === item.bay));
+      const selected = button.dataset.bay === item.bay;
+      button.setAttribute('aria-pressed', String(selected));
+      if (selected) revealRow(button, el('bay-chart'));
+    }
+    for (const mode of ['aisle', 'service']) {
+      document.querySelector(`[data-view="${mode}"]`).disabled = !view.sourceCameras.has(roomKey(item.bay, mode));
     }
     if (recenter) lens('station');
   }
 
   function selectBay(bay) {
     inspect(bayMachines.get(bay)[0].id);
-    lens('bay');
+    const mode = state.mode !== 'handoff' && view.sourceCameras.has(roomKey(bay, state.mode)) ? state.mode : 'bay';
+    lens(mode);
     render();
   }
 
   function frame() {
+    if (native) {
+      const number = Math.min(native.last, Math.floor(native.first + state.time * native.fps + 1e-6));
+      const index = Math.max(0, native.cues.findLastIndex(cue => cue.frame <= number));
+      const done = number === native.last;
+      return { index, time: state.time, number, phase: done ? '交接完成' : native.cues[index].label,
+        phaseType: done ? 'done' : 'handoff' };
+    }
     const index = Math.max(0, data.operations.findLastIndex(row => row.start <= state.time));
     const move = data.moves[index];
     const op = data.operations[index];
@@ -400,6 +516,13 @@ async function main() {
   }
 
   function lens(mode) {
+    const wasInside = roomModes.has(state.mode);
+    const isInside = roomModes.has(mode);
+    if (wasInside !== isInside) {
+      if (isInside) state.outsideRoof = roof.checked;
+      roof.checked = isInside || state.outsideRoof;
+      view.layersVisible('roof', roof.checked);
+    }
     state.mode = mode;
     view.aim(mode, state.bay, state.selected, state.carrier);
     for (const button of document.querySelectorAll('[data-view]')) {
@@ -407,24 +530,32 @@ async function main() {
     }
     el('bay-tag').hidden = mode === 'plant';
     el('bay-tag').textContent = mode === 'follow' ? 'OHT 跟车' : `Bay ${state.bay}`;
+    const preset = el('preset');
+    const key = roomKey(state.bay, mode);
+    preset.value = [...preset.options].some(option => option.value === key) ? key : '';
   }
 
   function render() {
     const current = frame();
     state.carrier = view.update(current, state.selected, state.mode === 'follow');
     seek.value = state.time;
-    el('clock').textContent = `${clock(state.time)} / ${clock(data.end)}`;
+    el('clock').textContent = native
+      ? `${current.number} / ${native.last} 帧 · ${state.time.toFixed(2)} s`
+      : `${clock(state.time)} / ${clock(data.end)}`;
     el('play').textContent = state.playing ? 'Ⅱ 暂停' : '▶ 播放';
     el('phase').textContent = current.phase;
     el('current').dataset.phase = current.phaseType;
-    el('movement').textContent = current.moving
+    el('movement').textContent = native ? `${native.station_id} · ${native.source_rail}` : current.moving
       ? `${current.move.source} → ${current.move.target} · ${current.move.distance.toFixed(1)} m`
       : (current.op?.machine ?? '—');
     document.querySelectorAll('#operations button').forEach((button, i) => {
-      if (i === current.index) button.setAttribute('aria-current', 'step');
+      if (i === current.index) {
+        if (native && button.getAttribute('aria-current') !== 'step') revealRow(button, el('operations'));
+        button.setAttribute('aria-current', 'step');
+      }
       else button.removeAttribute('aria-current');
     });
-    document.querySelectorAll('.route-row').forEach((button, i) => {
+    document.querySelectorAll('button.route-row').forEach((button, i) => {
       button.setAttribute('aria-current', String(i === current.index));
     });
   }
@@ -433,11 +564,21 @@ async function main() {
     state.time = time;
     state.playing = false;
     inspect(machine);
-    render();
-    lens(mode);
+    if (native) {
+      lens(mode);
+      render();
+    } else {
+      render();
+      lens(mode);
+    }
   }
 
   function handoff(kind) {
+    if (native) {
+      const cue = kind === 'load' ? 'aligned' : 'seated';
+      jump(sourceTime(native.frames[cue]), native.tool, 'handoff');
+      return;
+    }
     const selected = frame();
     const move = selected.move ?? data.moves.at(-1);
     if (!move) return;
@@ -445,6 +586,7 @@ async function main() {
     else jump((move.arrive + move.finish) / 2, move.target, 'station');
   }
 
+  el('bay-chart').classList.toggle('long', orderedBays.length > 12);
   const maxMachines = Math.max(...Array.from(bayMachines.values(), rows => rows.length));
   for (const [bay, machines] of bayMachines) {
     el('bay').add(new Option(bay, bay));
@@ -463,15 +605,68 @@ async function main() {
   };
   el('bay').onchange = event => selectBay(event.target.value);
   el('machine').onchange = event => { inspect(event.target.value, true); render(); };
+  const preset = el('preset');
+  preset.add(new Option('选择近景', ''));
+  for (const [key, label] of roomPresets) {
+    if (view.sourceCameras.has(key)) preset.add(new Option(label, key));
+  }
+  el('preset-field').hidden = preset.options.length < 2;
+  preset.onchange = () => {
+    if (!preset.value) return;
+    const [bay, mode] = preset.value.split(':');
+    inspect(mode === 'handoff' ? native.tool : bayMachines.get(bay)[0].id);
+    lens(mode);
+    render();
+  };
   for (const button of document.querySelectorAll('[data-view]')) {
-    if (button.dataset.view === 'follow') button.disabled = !replayable;
-    button.onclick = () => { lens(button.dataset.view); render(); };
+    const mode = button.dataset.view;
+    if (mode === 'follow') {
+      button.hidden = !!native;
+      button.disabled = !data.moves.length;
+    }
+    if (roomModes.has(mode)) button.hidden = !view.sourceCameras.size;
+    if (mode === 'handoff') button.hidden = !native;
+    button.onclick = () => {
+      if (mode === 'handoff') inspect(native.tool);
+      lens(mode);
+      render();
+    };
   }
   for (const input of document.querySelectorAll('[data-layer]')) {
     input.disabled = !view.layers.has(input.dataset.layer);
     input.onchange = () => view.layersVisible(input.dataset.layer, input.checked);
   }
   for (const button of document.querySelectorAll('[data-handoff]')) button.onclick = () => handoff(button.dataset.handoff);
+  if (native) {
+    native.cues.forEach(({ frame, label }, index) => {
+      const li = element('li');
+      const button = element('button');
+      button.type = 'button';
+      button.append(element('span', String(index + 1).padStart(2, '0')), element('b', label), element('time', `${frame} 帧`));
+      button.onclick = () => jump(sourceTime(frame), native.tool, 'handoff');
+      li.append(button);
+      el('operations').append(li);
+      const marker = element('span');
+      marker.className = 'cue';
+      marker.style.left = `${100 * sourceTime(frame) / data.end}%`;
+      el('timeline-bands').append(marker);
+    });
+    const metrics = [
+      ['沿轨对位', native.straight_alignment_m],
+      ['横向送出', native.lateral_carrier_center_travel_m],
+      ['垂直下放', native.total_hoist_drop_m],
+    ];
+    const max = Math.max(...metrics.map(([, metres]) => metres));
+    el('route-chart').classList.add('metrics');
+    for (const [label, metres] of metrics) {
+      const row = element('div');
+      row.className = 'route-row';
+      const values = element('span');
+      values.append(element('span', label), element('b', metres.toFixed(3)));
+      row.append(values, bar(metres / max));
+      el('route-chart').append(row);
+    }
+  }
   for (const op of data.operations) {
     const li = element('li');
     const button = element('button');
@@ -507,6 +702,10 @@ async function main() {
   el('play').onclick = () => {
     if (state.time >= data.end) state.time = 0;
     state.playing = !state.playing;
+    if (native && state.playing && state.mode !== 'handoff') {
+      inspect(native.tool);
+      lens('handoff');
+    }
     render();
   };
   el('fullscreen').hidden = !document.fullscreenEnabled;
@@ -519,7 +718,7 @@ async function main() {
   });
 
   inspect(state.selected);
-  if (replayable) {
+  if (data.moves.length) {
     const first = data.moves[0];
     state.time = first.depart + .36 * (first.arrive - first.depart);
   }
