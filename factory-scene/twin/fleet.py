@@ -3,12 +3,14 @@
 from bisect import bisect_right, insort
 from collections import defaultdict
 from functools import lru_cache
-from heapq import heapify, heappop, heappush
+from heapq import heapify, heappop, heappush, nsmallest
 from math import atan2, inf
 
 
 RELEASE_S = 120
 CLEARANCE_S = .75
+DISPATCH_POLICIES = ('nearest', 'joint')
+VEHICLE_CANDIDATES = 4
 
 
 def trip_profile(network, empty, loaded, speed, handoff):
@@ -79,7 +81,9 @@ def preview_window(moves):
     return -negative_start + min(seconds * .1, 1.0), peak
 
 
-def schedule_fleet(network, ports, plans, vehicles, speed, handoff):
+def schedule_fleet(network, ports, plans, vehicles, speed, handoff, *, dispatch_policy='nearest'):
+    if dispatch_policy not in DISPATCH_POLICIES:
+        raise ValueError(f'Unknown dispatch policy: {dispatch_policy}')
     if not vehicles or len({vehicle for vehicle, _, _ in vehicles}) != len(vehicles):
         raise ValueError('Fleet playback requires unique vehicle IDs')
     cars = {}
@@ -134,6 +138,54 @@ def schedule_fleet(network, ports, plans, vehicles, speed, handoff):
     def machine_start(device, arrival, seconds):
         return first_available(arrival, [(('machine', device), 0.0, seconds)], reservations)
 
+    def plan_trip(time, vehicle, source_port, target_port):
+        available, position = cars[vehicle]
+        empty, loaded, offsets = journey(position, source_port, target_port)
+        load, depart, arrive, finish, intervals = offsets
+        dispatch = first_available(max(time, available), intervals, reservations)
+        timing = dict(dispatch=dispatch, load=dispatch + load, depart=dispatch + depart,
+                      arrive=dispatch + arrive, finish=dispatch + finish, distance=(arrive - depart) * speed)
+        return timing, empty, loaded, intervals
+
+    def select_assignment(time, device, step):
+        source_port = ports[device]
+        seconds = step['seconds']
+        pickups = ((max(time, available) + pickup_distance(position, source_port) / speed, vehicle)
+                   for vehicle, (available, position) in cars.items())
+        count = VEHICLE_CANDIDATES if dispatch_policy == 'joint' else 1
+        nearby = nsmallest(count, pickups)
+        choices = []
+        for target in step['machines']:
+            if target == device:
+                choices.append((machine_start(target, time, seconds), 0.0, target, ''))
+                continue
+            distance = pickup_distance(source_port, ports[target])
+            for pickup, vehicle in nearby:
+                arrival = pickup + 2 * handoff + distance / speed
+                if arrival < inf:
+                    choices.append((machine_start(target, arrival, seconds), distance, target, vehicle))
+        if not choices:
+            raise ValueError(f'No reachable machine for {step["group"]} from {device}')
+        if dispatch_policy == 'nearest':
+            _, _, target, vehicle = min(choices)
+            trip = plan_trip(time, vehicle, source_port, ports[target]) if vehicle else None
+            return target, vehicle, trip
+
+        best_score = (inf,)
+        assignment = None
+        # With no rail waits, the estimated machine start is a lower bound.
+        for earliest, distance, target, vehicle in sorted(choices):
+            if earliest > best_score[0] + 1e-6:
+                break
+            trip = plan_trip(time, vehicle, source_port, ports[target]) if vehicle else None
+            arrival = trip[0]['finish'] if trip else time
+            empty = pickup_distance(cars[vehicle][1], source_port) if vehicle else 0.0
+            score = (machine_start(target, arrival, seconds), empty, distance, arrival, target, vehicle)
+            if score < best_score:
+                best_score = score
+                assignment = target, vehicle, trip
+        return assignment
+
     def book_step(lot_index, step_index, device, arrival):
         plan = demand[lot_index][2]
         step = plan[step_index]
@@ -157,40 +209,26 @@ def schedule_fleet(network, ports, plans, vehicles, speed, handoff):
             continue
 
         device = lot['operations'][-1]['machine']
-        source_port = ports[device]
-        pickup, vehicle = min((max(time, available) + pickup_distance(position, source_port) / speed, vehicle)
-                              for vehicle, (available, position) in cars.items())
-        choices = []
-        for target in step['machines']:
-            distance = pickup_distance(source_port, ports[target]) if target != device else 0.0
-            arrival = pickup + 2 * handoff + distance / speed if target != device else time
-            if arrival < inf:
-                choices.append((machine_start(target, arrival, seconds), distance, target))
-        if not choices:
-            raise ValueError(f'No reachable machine for {step["group"]} from {device}')
-        _, _, target = min(choices)
+        target, vehicle, trip = select_assignment(time, device, step)
         if target == device:
             book_step(lot_index, step_index, device, time)
             continue
 
-        target_port = ports[target]
-        available, position = cars[vehicle]
-        empty, loaded, offsets = journey(position, source_port, target_port)
-        load, depart, arrive, finish, intervals = offsets
-        dispatch = first_available(max(time, available), intervals, reservations)
-        delivered = dispatch + finish
+        timing, empty, loaded, intervals = trip
+        dispatch, delivered = timing['dispatch'], timing['finish']
+        _, position = cars[vehicle]
         for resource, start, end in intervals:
             insort(reservations[resource], (dispatch + start, dispatch + end))
-        cars[vehicle] = delivered, target_port
+        cars[vehicle] = delivered, ports[target]
         moves.append(dict(lot=lot['id'], vehicle=vehicle, operation=previous_index, source=device, target=target,
-                          request=time, dispatch=dispatch, load=dispatch + load, depart=dispatch + depart,
-                          arrive=dispatch + arrive, finish=delivered, distance=(arrive - depart) * speed,
-                          empty_path=encode_path(position, source_port, empty),
-                          path=encode_path(source_port, target_port, loaded)))
+                          request=time, **timing,
+                          empty_path=encode_path(position, ports[device], empty),
+                          path=encode_path(ports[device], ports[target], loaded)))
         book_step(lot_index, step_index, target, delivered)
 
     moves.sort(key=lambda move: (move['dispatch'], move['vehicle']))
     time, peak = preview_window(moves)
     return dict(fleet=[vehicle for vehicle, _, _ in vehicles], lots=lots, moves=moves,
                 vehicle_starts=starts, paths=paths, path_points=points,
-                end=max(lot['operations'][-1]['end'] for lot in lots), preview_time=time, peak_driving=peak)
+                end=max(lot['operations'][-1]['end'] for lot in lots), preview_time=time, peak_driving=peak,
+                dispatch_policy=dispatch_policy)

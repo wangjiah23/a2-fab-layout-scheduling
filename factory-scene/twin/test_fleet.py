@@ -41,6 +41,34 @@ def test_available_equivalent_machines_are_used():
     assert second['start'] == RELEASE_S < first['end']
 
 
+def test_joint_dispatch_checks_the_rail_before_choosing_a_machine():
+    network = RailNetwork([
+        dict(name=name, bay='A', from_node=source, to_node=target, curve=False, start_m=a, end_m=b)
+        for name, source, target, a, b in [
+            ('in-1', 'N1', 'J', [-2, 0], [0, 0]),
+            ('in-2', 'N2', 'J', [0, -2], [0, 0]),
+            ('short', 'J', 'N3', [0, 0], [60, 0]),
+            ('clear', 'J', 'N4', [0, 0], [0, 32]),
+        ]
+    ])
+    ports = {'M1': ('in-1', 1), 'M2': ('in-2', 1), 'HOLD': ('short', 59),
+             'CLOSE': ('short', 10), 'CLEAR': ('clear', 28)}
+    plans = [
+        ('first', 'r1', [dict(number=1, group='a', machines=['M1'], seconds=RELEASE_S),
+                        dict(number=2, group='b', machines=['HOLD'], seconds=1)], 1),
+        ('second', 'r2', [dict(number=1, group='c', machines=['M2'], seconds=1),
+                         dict(number=2, group='d', machines=['CLOSE', 'CLEAR'], seconds=1)], 1),
+    ]
+    fleet = [('OHT-1', 'in-1', 1), ('OHT-2', 'in-2', 1)]
+    baseline = schedule_fleet(network, ports, plans, fleet, 1.5, 8)
+    joint = schedule_fleet(network, ports, plans, fleet, 1.5, 8, dispatch_policy='joint')
+    before = baseline['lots'][1]['operations'][-1]
+    after = joint['lots'][1]['operations'][-1]
+    assert (before['machine'], after['machine']) == ('CLOSE', 'CLEAR')
+    assert after['start'] < before['start']
+
+
 if __name__ == '__main__':
     test_parallel_trips_and_shared_rail()
     test_available_equivalent_machines_are_used()
+    test_joint_dispatch_checks_the_rail_before_choosing_a_machine()

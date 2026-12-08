@@ -143,7 +143,7 @@ def assign_machines(network, candidates, ports, operations):
             for row, device in zip(operations, chain, strict=True)]
 
 
-def transport_replay(scene_path, layout, recipe, operations, *, batches=(), vehicles=()):
+def transport_replay(scene_path, layout, recipe, operations, *, batches=(), vehicles=(), dispatch_policy='nearest'):
     scene = read_json(scene_path)
     slots = scene['placements']
     fitted = read_assignment(layout, slots)
@@ -178,7 +178,8 @@ def transport_replay(scene_path, layout, recipe, operations, *, batches=(), vehi
                     raise ValueError(f'No equipment with a rail port for process {group}')
                 steps.append(dict(number=number, group=group, machines=devices, seconds=float(minutes) * 60))
             plans.append((part, route, steps, count))
-        data.update(schedule_fleet(network, physical_ports, plans, vehicles, SPEED, HANDOFF_S))
+        data.update(schedule_fleet(network, physical_ports, plans, vehicles, SPEED, HANDOFF_S,
+                                   dispatch_policy=dispatch_policy))
         data['operations'] = data['lots'][0]['operations']
         return data
 

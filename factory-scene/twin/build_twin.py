@@ -17,6 +17,7 @@ ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / 'layout3d'))
 sys.path.insert(0, str(ROOT / 'scripts'))
 
+from fleet import DISPATCH_POLICIES
 from prepare_scene import build_scene, from_factory_tracks
 from rebuild_showcase import CASES
 from scene_data import read_json, write_json
@@ -122,7 +123,7 @@ def smat_vehicles(workbook):
     return vehicles
 
 
-def showcase_replay(source, layout, local, is_full):
+def showcase_replay(source, layout, local, is_full, *, dispatch_policy='nearest'):
     if is_full:
         batches = smat_batches()
         vehicles = smat_vehicles(local / 'source-data/smat2022/LVHM_E.xlsx')
@@ -135,7 +136,8 @@ def showcase_replay(source, layout, local, is_full):
         rails = read_json(source)['rails']
         fleet_size = 24
         vehicles = [(f'OHT-{i + 1:02}', rails[i * len(rails) // fleet_size]['name'], 0.0) for i in range(fleet_size)]
-    return transport_replay(source, layout, batches[0][1], [], batches=batches, vehicles=vehicles)
+    return transport_replay(source, layout, batches[0][1], [], batches=batches, vehicles=vehicles,
+                            dispatch_policy=dispatch_policy)
 
 
 def assemble(runtime, output, source, assets, layout, b19_reference, blend):
@@ -192,15 +194,22 @@ def source_renders(full, key, stem):
     return pictures
 
 
-def full_twin(local, output, runtime, key, override=None):
+def showcase_paths(local, key):
     if (local / 'local').is_dir():
         local = local / 'local'
     full = local / 'showcase/full'
-    stem, label = SHOWCASES[key]
     source_name, layout_name = CASES[key]
     source = full / '场景数据' / source_name
+    layout = full / '求解结果' / layout_name if layout_name else None
+    return local, source, layout
+
+
+def full_twin(local, output, runtime, key, override=None, *, dispatch_policy='nearest'):
+    local, source, layout = showcase_paths(local, key)
+    full = local / 'showcase/full'
+    stem, label = SHOWCASES[key]
     assets = local / 'assets/finished/asset_catalog.json'
-    layout = override or (full / '求解结果' / layout_name if layout_name else None)
+    layout = override or layout
     is_full = key.startswith('smat')
     reference = local / 'showcase/b19/B19_原始布局场景.blend' if is_full else None
     blend = assemble(runtime, output, source, assets, layout, reference,
@@ -208,7 +217,7 @@ def full_twin(local, output, runtime, key, override=None):
     info = export_detailed(runtime, output, blend)
     report = info['report']
     title = 'SMAT2022 全厂' if is_full else '北区试验厂'
-    metadata = showcase_replay(source, layout, local, is_full)
+    metadata = showcase_replay(source, layout, local, is_full, dispatch_policy=dispatch_policy)
     if is_full:
         metadata['recipe_source'] = 'A2 E1'
     metadata.update(title=title, cameras=info['cameras'], overviewScene=info['overviewScene'],
@@ -273,6 +282,7 @@ def main():
     parser.add_argument('--complete-local', type=Path,
                         help='Team member’s complete local project')
     parser.add_argument('--showcase', choices=SHOWCASES, help='Local factory and solution to load')
+    parser.add_argument('--dispatch', choices=DISPATCH_POLICIES, help='Fleet dispatch policy for a complete local showcase')
     parser.add_argument('--output', required=True, type=Path)
     args = parser.parse_args()
     if bool(args.scene) != bool(args.assets):
@@ -281,6 +291,8 @@ def main():
         parser.error('--complete-local supplies its own scene, assets and B19 reference')
     if args.showcase and not args.complete_local:
         parser.error('--showcase requires --complete-local')
+    if args.dispatch and not args.complete_local:
+        parser.error('--dispatch requires --complete-local')
     runtime = [
         args.blender, '--background', '--factory-startup', '--disable-autoexec',
         '--python-exit-code', '1', '--python',
@@ -289,7 +301,7 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     if args.complete_local:
         full_twin(args.complete_local.resolve(), output, runtime, args.showcase or 'smat',
-                  args.layout.resolve() if args.layout else None)
+                  args.layout.resolve() if args.layout else None, dispatch_policy=args.dispatch or 'nearest')
         return
     recipe, operations = None, []
     if args.scene:

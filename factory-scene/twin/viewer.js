@@ -609,7 +609,7 @@ async function main() {
   const replayable = !!native || hasBatch;
   document.title = `A2 · ${data.title}数字孪生`;
   el('title').textContent = `${data.title}数字孪生`;
-  el('factory-id').textContent = data.factory;
+  el('factory-id').textContent = data.dispatch_policy === 'joint' ? `${data.factory} · 联合派工` : data.factory;
   el('machine-count').textContent = data.machines.length;
   el('bay-count').textContent = data.bays.length;
   el('rail-count').textContent = data.rails;
@@ -1047,8 +1047,11 @@ async function main() {
       return;
     }
     const source = fullBatch ? 'A2 E1' : '北区工厂数据';
+    const dispatch = data.dispatch_policy === 'joint'
+      ? '联合派工用机台、车辆和共享轨段的预约时段比较候选组合，以预计开工最早为先。'
+      : '顺序派工先选预计最早接盒的 OHT，再选择同工艺组中预计最早开工的机台。';
     const routeNote = hasFleet
-      ? `${replay.lots.length} 个批次沿用${source}的工序和加工时间。同工艺组按搬运到达和机台预约选择预计最早开工的设备。${replay.vehicles.length} 台 OHT 依次接单，机台、车辆与共享轨段按时间预约。`
+      ? `${replay.lots.length} 个批次沿用${source}的工序和加工时间，车队共 ${replay.vehicles.length} 台。${dispatch}`
       : fullBatch ? '单批回放使用 A2 E1 的 part_1 / r_1。' : '回放取北区 part_1 的前四道工序。';
     el('replay-note').textContent = hasBatch
       ? `${routeNote} OHT 以 ${data.speed} m/s 匀速搬运，装卸各 ${data.handoff} s，吊具动作按示意建模。` : '';
