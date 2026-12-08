@@ -10,6 +10,7 @@ import { installFactoryGeometry } from './factory_geometry.js';
 import { createHandoff } from './handoff.js';
 import { jointInspection } from './joint_view.js';
 import { roomLighting } from './room_lights.js';
+import { viewportZoom } from './viewport_zoom.js';
 
 const el = id => document.getElementById(id);
 const point = coords => new THREE.Vector3(...coords);
@@ -73,7 +74,7 @@ function carrier(scene) {
   return { frame, cargo, straps };
 }
 
-function createView(gltf, data) {
+function createView(gltf, data, onZoomChange) {
   const model = gltf.scene;
   const sourceCameras = new Map();
   const assetsByDevice = new Map();
@@ -139,7 +140,29 @@ function createView(gltf, data) {
   orbit.enableDamping = true;
   orbit.maxPolarAngle = Math.PI * .48;
   orbit.minZoom = .55;
-  orbit.maxZoom = 10;
+  orbit.maxZoom = 40;
+  const orthoZoom = {
+    get value() { return camera.zoom; },
+    min: orbit.minZoom, max: orbit.maxZoom,
+    scaleBy(factor) {
+      if (factor < 1) orbit.dollyOut(factor);
+      else orbit.dollyIn(1 / factor);
+    },
+    reset() {
+      clearOrbitMotion();
+      orbit.reset();
+    },
+  };
+  const roomZoom = viewportZoom(renderer.domElement, {
+    max: 16,
+    enabled: () => activeCamera === interior,
+    apply(zoom, x, y, width, height) {
+      interior.zoom = zoom;
+      interior.setViewOffset(width, height, -x, -y, width, height);
+      dirty = true;
+      onZoomChange();
+    },
+  });
   const bounds = new THREE.Box3().setFromObject(model);
   if (bounds.isEmpty()) throw new Error('GLB does not contain factory geometry');
   const siteCenter = bounds.getCenter(new THREE.Vector3());
@@ -172,6 +195,7 @@ function createView(gltf, data) {
   const cameraProjection = new THREE.Vector3();
   const fit = new THREE.Vector3(12, 12);
   let dirty = true, routeIndex = -1, label = null, mode = 'plant', railsVisible = true;
+  let fullFactoryDetail = false;
   const jointView = jointInspection(scene, overview, assetsByDevice, el('joint-controls'), () => {
     key.shadow.needsUpdate = true;
     dirty = true;
@@ -203,8 +227,7 @@ function createView(gltf, data) {
     const width = host.clientWidth, tall = host.clientHeight;
     if (!width || !tall) return;
     const aspect = width / tall;
-    interior.aspect = aspect;
-    interior.updateProjectionMatrix();
+    if (activeCamera === interior) roomZoom.resize();
     const height = Math.max(fit.x / aspect, fit.y);
     Object.assign(camera, { left: -height * aspect / 2, right: height * aspect / 2, top: height / 2, bottom: -height / 2 });
     camera.updateProjectionMatrix();
@@ -213,7 +236,16 @@ function createView(gltf, data) {
   }
   resize();
   new ResizeObserver(resize).observe(host);
-  orbit.addEventListener('change', () => { dirty = true; });
+  orbit.addEventListener('change', () => {
+    dirty = true;
+    onZoomChange();
+  });
+
+  function clearOrbitMotion() {
+    orbit.enableDamping = false;
+    orbit.update();
+    orbit.enableDamping = true;
+  }
 
   function focusLight(center, radius = Math.max(fit.x, fit.y) * .7 + 5, offset = keyOffset) {
     key.target.position.copy(center);
@@ -235,6 +267,7 @@ function createView(gltf, data) {
     perimeter.visible = !joint && !room;
     activeCamera = room ? interior : camera;
     orbit.enabled = !room;
+    orbit.zoomToCursor = mode !== 'follow';
     grid.visible = !room && !joint;
     if (!joint) jointView.close();
     ambient.intensity = room ? 1.36 : 1.04;
@@ -244,7 +277,6 @@ function createView(gltf, data) {
     scene.environmentIntensity = room ? .76 : .56;
     renderer.toneMappingExposure = room ? .93 : .87;
     renderer.domElement.classList.toggle('room-view', !!room);
-    el('orbit-help').textContent = room ? '组员原相机' : '拖动旋转 · 滚轮缩放';
     showRoute();
     if (!room) roomLights(null);
     if (room) {
@@ -262,7 +294,7 @@ function createView(gltf, data) {
       const direction = interior.getWorldDirection(new THREE.Vector3());
       const focus = interior.position.clone().addScaledVector(direction, mode === 'handoff' ? 6 : 13);
       focusLight(focus, mode === 'handoff' ? 10 : 23, new THREE.Vector3(3, 45, 4));
-      resize();
+      roomZoom.reset();
       return;
     }
     const current = stationById.get(equipment);
@@ -275,10 +307,12 @@ function createView(gltf, data) {
       else if (carried && center.distanceTo(carried) < 8) center.lerp(carried, .52);
       center.y = 1.6;
     }
+    clearOrbitMotion();
     camera.position.copy(center).add(joint ? new THREE.Vector3(4, 3, 6) : close ? new THREE.Vector3(10, 12, 15) : new THREE.Vector3(151, 199, 113));
     camera.zoom = 1;
     orbit.target.copy(center);
     orbit.update();
+    orbit.saveState();
     camera.updateMatrixWorld();
     if (close) {
       fit.set(10.5, 10.5, 0);
@@ -309,6 +343,11 @@ function createView(gltf, data) {
       showRoute();
     }
     key.shadow.needsUpdate = true;
+    dirty = true;
+  }
+
+  function setFullFactoryDetail(visible) {
+    fullFactoryDetail = visible;
     dirty = true;
   }
 
@@ -375,7 +414,9 @@ function createView(gltf, data) {
   function draw() {
     if (orbit.enabled) orbit.update();
     if (!dirty) return;
-    updateDetail(activeCamera, orbit.target);
+    if (model.visible && updateDetail(activeCamera, host.clientHeight, fullFactoryDetail && mode === 'plant')) {
+      key.shadow.needsUpdate = true;
+    }
     renderer.render(scene, activeCamera);
     const node = el('stage-label');
     node.hidden = !label;
@@ -389,14 +430,15 @@ function createView(gltf, data) {
     }
     dirty = false;
   }
-  return { aim, update, draw, layersVisible, layers, sourceCameras, handoffPlayer, jointView };
+  return { aim, update, draw, layersVisible, layers, sourceCameras, handoffPlayer, jointView, setFullFactoryDetail,
+    get zoom() { return activeCamera === interior ? roomZoom : orthoZoom; } };
 }
 
 async function main() {
   const [bytes, metadata] = await Promise.all([expand('model'), expand('data')]);
   const data = JSON.parse(new TextDecoder().decode(metadata));
   const gltf = await new GLTFLoader().parseAsync(bytes, '');
-  const view = createView(gltf, data);
+  const view = createView(gltf, data, syncZoom);
   const equipment = new Map(data.machines.map(row => [row.id, row]));
   const orderedBays = [...data.bays].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
   const bayMachines = new Map(orderedBays.map(bay => [bay, data.machines.filter(row => row.bay === bay)]));
@@ -406,7 +448,37 @@ async function main() {
     mode: 'plant', motion: 'place', playing: false, carrier: null, outsideRoof: false };
   const stage = el('canvas').parentElement;
   const renderedImage = el('reference-render');
+  const referenceViewport = el('reference-viewport');
   const renderToggle = el('render-toggle');
+  const zoomLevel = el('zoom-level');
+  const zoomIn = el('zoom-in');
+  const zoomOut = el('zoom-out');
+  const imageZoom = viewportZoom(referenceViewport, {
+    max: 8,
+    enabled: () => !referenceViewport.hidden,
+    fit(width, height) {
+      const { naturalWidth, naturalHeight } = renderedImage;
+      if (!naturalWidth || !naturalHeight) return [width, height];
+      const scale = Math.min(width / naturalWidth, height / naturalHeight);
+      return [naturalWidth * scale, naturalHeight * scale];
+    },
+    apply(zoom, x, y) {
+      renderedImage.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`;
+      syncZoom();
+    },
+  });
+  const activeZoom = () => referenceViewport.hidden ? view.zoom : imageZoom;
+  renderedImage.addEventListener('load', imageZoom.resize);
+  new ResizeObserver(imageZoom.resize).observe(referenceViewport);
+  zoomIn.onclick = () => activeZoom().scaleBy(1.5);
+  zoomOut.onclick = () => activeZoom().scaleBy(1 / 1.5);
+  el('zoom-reset').onclick = () => {
+    activeZoom().reset();
+    if (state.mode === 'follow') render();
+  };
+  el('view-zoom').hidden = false;
+  el('factory-detail-field').hidden = !data.overviewScene;
+  el('factory-detail').onchange = event => view.setFullFactoryDetail(event.target.checked);
   let renderImage;
   const roof = document.querySelector('[data-layer="roof"]');
   const roomKey = (bay, mode) => mode === 'handoff' ? 'B19:handoff' : `${bay}:${mode}`;
@@ -548,24 +620,36 @@ async function main() {
     return { index, move, op, moving, phase, phaseType, progress, lower };
   }
 
+  function syncZoom() {
+    const { value, min, max } = activeZoom();
+    const text = `${Number(value.toFixed(2))}×`;
+    if (zoomLevel.textContent !== text) zoomLevel.textContent = text;
+    zoomIn.disabled = value >= max;
+    zoomOut.disabled = value <= min;
+  }
+
   function liveView() {
-    renderedImage.hidden = true;
+    referenceViewport.hidden = true;
     stage.classList.remove('reference');
     renderToggle.textContent = 'Blender 渲染';
     renderToggle.setAttribute('aria-pressed', 'false');
+    el('orbit-help').textContent = roomModes.has(state.mode) ? '滚轮缩放 · 放大后拖动' : '拖动旋转 · 右键平移 · 滚轮缩放';
+    syncZoom();
   }
 
   renderToggle.onclick = () => {
-    if (!renderedImage.hidden) {
+    if (!referenceViewport.hidden) {
       liveView();
       return;
     }
     state.playing = false;
     renderedImage.src = renderImage;
-    renderedImage.hidden = false;
+    referenceViewport.hidden = false;
+    imageZoom.reset();
     stage.classList.add('reference');
     renderToggle.textContent = '返回实时 3D';
     renderToggle.setAttribute('aria-pressed', 'true');
+    el('orbit-help').textContent = '滚轮缩放 · 放大后拖动';
     render();
   };
 

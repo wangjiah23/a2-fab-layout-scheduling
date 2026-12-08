@@ -18,7 +18,7 @@ pnpm --dir twin install --frozen-lockfile
 node twin/pack.mjs --workbench build/twin/workbench ($cases | ForEach-Object { "build/twin/cases/$_" })
 ```
 
-打开 `build/twin/workbench/A2-布局与搬运工作台.html`。有组员成图的视角可切换「Blender 渲染」。实时视图使用 Three.js 和 WebGL，并取室内镜头周边的原模型灯具做区域补光。Cycles 成图沿用组员的离线渲染。
+打开 `build/twin/workbench/A2-布局与搬运工作台.html`。实时 3D 和 Blender 渲染均可用滚轮或视图底部的按钮缩放和复位。Blender 原图放大后可拖动查看。实时视图使用 Three.js 和 WebGL，并取室内镜头周边的原模型灯具做区域补光。Cycles 成图沿用组员的离线渲染。
 
 全厂原始布局的 B19 交接提供「放盒」和「取盒」。放盒沿用原动画，取盒由原车体和关节轨迹重新编排。选择带铰链的刻蚀机或 CMP 后可打开「关节预览」，拖动装载仓盖和维护门的原始转轴。滑杆角度供展示使用。
 
@@ -45,7 +45,7 @@ node twin/pack.mjs build/twin/full A2全厂数字孪生-组员精模.html
 
 浏览器中选择 Bay 后，可以切换「走廊」和「夹道」，也可在工位面板直接选 A2 刻蚀区、B3 光刻区等原始镜头。「B19 交接」和时间轴可查看组员制作的 IMP0107 交接动画，支持按关键帧跳转。
 
-GLB 从原始 Blender 文件导出。全厂远景使用从同一套精模生成的简化网格，近处使用保留细节的网格。室内透视沿用原工程相机，灯光和部分程序材质由浏览器实时呈现。输出中的 `factory.blend` 为原工程的副本。
+GLB 从原始 Blender 文件导出。总览远景默认使用简化网格，放大后可见范围自动显示设备精模。保持全厂构图时，可在「模型图层」勾选「全厂精模」。室内透视沿用原工程相机，灯光和部分程序材质由浏览器实时呈现。输出中的 `factory.blend` 为原工程的副本。
 
 | 设计参考 | 在 A2 大屏中的应用 |
 | --- | --- |

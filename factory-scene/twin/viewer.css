@@ -129,6 +129,7 @@ h1 { font-size: clamp(19px, 2.05vw, 34px); line-height: 1.2; letter-spacing: .12
 .layer-row { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 10px; }
 .layer-row label { display: flex; align-items: center; gap: 6px; padding: 5px 6px; color: #bbd3e6; background: #14293e; border: 1px solid #2d4b67; border-radius: 4px; cursor: pointer; white-space: nowrap; }
 .layer-row input { margin: 0; accent-color: #59d0e8; }
+#factory-detail-field { grid-column: 1 / -1; }
 
 .stage { grid-area: stage; min-height: clamp(510px, calc(100vh - 222px), 880px); overflow: hidden; background: #0e1d30; isolation: isolate; }
 .stage::after { width: 28px; height: 13px; border-color: #5d96ba; bottom: 0; right: 0; }
@@ -136,11 +137,14 @@ h1 { font-size: clamp(19px, 2.05vw, 34px); line-height: 1.2; letter-spacing: .12
 .canvas canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
 .canvas canvas:active { cursor: grabbing; }
 .canvas canvas.room-view { cursor: default; }
-.reference-render { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #0c1928; }
-.stage.reference .map-labels, .stage.reference .model-label, .stage.reference #legend { visibility: hidden; }
+.reference-render { position: absolute; inset: 0; overflow: hidden; background: #0c1928; touch-action: none; user-select: none; }
+.reference-render img { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.reference-render.can-pan, .canvas canvas.room-view.can-pan { cursor: grab; }
+.reference-render.can-pan:active, .canvas canvas.room-view.can-pan:active { cursor: grabbing; }
+.stage.reference .map-labels, .stage.reference .model-label, .stage.reference #legend { display: none; }
 .stage-top, .stage-bottom { display: flex; position: absolute; left: 11px; right: 11px; align-items: center; gap: 6px; justify-content: space-between; pointer-events: none; }
 .stage-top { top: 11px; z-index: 2; }
-.stage-bottom { bottom: 10px; }
+.stage-bottom { bottom: 10px; justify-content: flex-end; flex-wrap: wrap; }
 .stage-title { display: flex; align-items: center; gap: 7px; border: 1px solid #34536b; border-radius: 4px; background: #0c1c2d; padding: 6px 8px; }
 .stage-title h2 { font-size: 11px; white-space: nowrap; }
 #bay-tag { color: var(--accent); font: 10px var(--mono); white-space: nowrap; }
@@ -156,11 +160,14 @@ h1 { font-size: clamp(19px, 2.05vw, 34px); line-height: 1.2; letter-spacing: .12
 .model-label::after { content: ""; position: absolute; top: 100%; left: 50%; height: 8px; width: 1px; background: #93e9fa; }
 .loading { position: absolute; inset: 46% 15px auto; color: #c7d9ec; text-align: center; }
 .legend, .orbit-help { padding: 4px 7px; border-radius: 3px; font-size: 11px; color: #b9ccdf; background: #081521c9; white-space: nowrap; }
-.legend { display: flex; align-items: center; gap: 6px; color: #def6ff; }
+.legend { display: flex; align-items: center; gap: 6px; color: #def6ff; margin-right: auto; }
 .legend i { width: 12px; height: 2px; background: var(--accent); box-shadow: 0 0 7px var(--accent); }
 .orbit-help { margin-left: auto; }
-.stage-bottom #render-toggle { pointer-events: auto; }
-.joint-controls { position: absolute; left: 11px; bottom: 11px; z-index: 1; display: grid; gap: 6px; width: min(210px, 58%); padding: 8px 9px; border: 1px solid #3b6683; border-radius: 5px; background: #0b1c2de8; }
+.stage-bottom #render-toggle, .view-zoom { pointer-events: auto; }
+.view-zoom { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid #345b78; border-radius: 5px; background: #0c1b2dec; white-space: nowrap; }
+.view-zoom button { min-width: 27px; min-height: 24px; padding: 2px 5px; }
+#zoom-level { min-width: 5ch; color: #ceebf8; text-align: center; font: 11px/1.35 var(--mono); }
+.joint-controls { position: absolute; left: 11px; bottom: 48px; z-index: 1; display: grid; gap: 6px; width: min(210px, 58%); padding: 8px 9px; border: 1px solid #3b6683; border-radius: 5px; background: #0b1c2de8; }
 .joint-controls label { display: grid; grid-template-columns: 1fr auto; gap: 2px 7px; font-size: 11px; }
 .joint-controls input { grid-column: 1 / -1; width: 100%; margin: 0; accent-color: var(--accent); }
 .joint-controls output { font-size: 11px; }
@@ -267,6 +274,7 @@ output { color: #ceebf8; font: 12px/1.35 var(--mono); }
   .stage { min-height: 325px; }
   .stage-top { align-items: flex-start; }
   .stage-title { flex-wrap: wrap; }
+  .orbit-help { display: none; }
   .selector button { font-size: 11px; padding-inline: 6px; }
   .timeline-clock { justify-content: flex-start; }
 }

@@ -2,6 +2,7 @@ import { Box2, Group, InstancedMesh, Matrix4, Vector2, Vector3 } from 'three';
 
 const cellSize = 24;
 const detailedRange = 24;
+const detailPixelsPerMetre = 10;
 
 function appendBatch(batches, mesh, matrix) {
   const key = `${mesh.geometry.uuid}/${mesh.material.uuid}`;
@@ -92,13 +93,20 @@ export function installFactoryGeometry(model, overview) {
   for (const mesh of pieces) mesh.removeFromParent();
 
   const focus = new Vector2();
-  return (camera, target) => {
-    const subject = camera.isPerspectiveCamera ? camera.position : target;
-    const close = camera.isPerspectiveCamera || (camera.top - camera.bottom) / camera.zoom < 70;
-    focus.set(subject.x, subject.z);
+  return (camera, viewportHeight, fullDetail) => {
+    const room = camera.isPerspectiveCamera;
+    // The orthographic viewport has the same scale across the factory. Three.js
+    // culls the offscreen batches, including those outside the orbit target's Bay.
+    const detailedView = !room && (fullDetail || viewportHeight * camera.zoom >= detailPixelsPerMetre * (camera.top - camera.bottom));
+    focus.set(camera.position.x, camera.position.z);
+    let changed = false;
     for (const { area, near, far } of regions) {
-      near.visible = close && area.distanceToPoint(focus) < detailedRange;
-      far.visible = !near.visible;
+      const detailed = room ? area.distanceToPoint(focus) < detailedRange * camera.zoom : detailedView;
+      if (near.visible === detailed) continue;
+      near.visible = detailed;
+      far.visible = !detailed;
+      changed = true;
     }
+    return changed;
   };
 }

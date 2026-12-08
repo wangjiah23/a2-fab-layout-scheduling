@@ -46,13 +46,16 @@
           <label><input type="checkbox" data-layer="roof">吊顶</label>
           <label><input type="checkbox" data-layer="services" checked>厂务</label>
           <label><input type="checkbox" data-layer="rails" checked>轨道</label>
+          <label id="factory-detail-field" title="总览时显示组员的原始设备精模" hidden><input type="checkbox" id="factory-detail">全厂精模</label>
         </div>
       </section>
     </aside>
 
     <section class="stage" aria-label="交互式厂区模型">
       <div id="canvas" class="canvas"></div>
-      <img id="reference-render" class="reference-render" alt="所选布局和视角的 Blender Cycles 渲染" hidden>
+      <div id="reference-viewport" class="reference-render" hidden>
+        <img id="reference-render" alt="所选布局和视角的 Blender Cycles 渲染" draggable="false">
+      </div>
       <div class="stage-top">
         <div class="stage-title"><h2>3D 厂区</h2><span id="bay-tag" hidden></span></div>
         <div class="selector" aria-label="镜头">
@@ -71,7 +74,13 @@
       <div id="loading" role="status" class="loading">正在加载厂区模型…</div>
       <div class="stage-bottom">
         <div id="legend" class="legend" hidden><i></i>当前 OHT 路线</div>
-        <span class="orbit-help" id="orbit-help">拖动旋转 · 滚轮缩放</span>
+        <span class="orbit-help" id="orbit-help">拖动旋转 · 右键平移 · 滚轮缩放</span>
+        <div id="view-zoom" class="view-zoom" role="group" aria-label="视图缩放" hidden>
+          <button id="zoom-out" class="secondary" type="button" aria-label="缩小视图" title="缩小">−</button>
+          <output id="zoom-level" aria-live="off" aria-label="缩放倍数">1×</output>
+          <button id="zoom-in" class="secondary" type="button" aria-label="放大视图" title="放大">+</button>
+          <button id="zoom-reset" class="secondary" type="button" title="恢复当前视角的初始取景">复位</button>
+        </div>
         <button id="render-toggle" class="secondary" type="button" aria-pressed="false" hidden>Blender 渲染</button>
       </div>
     </section>
