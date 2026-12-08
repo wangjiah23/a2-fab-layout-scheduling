@@ -33,6 +33,10 @@ blender -b --factory-startup --disable-autoexec --python-exit-code 1 \
 
 换原厂的设备分配时，用 --layout 指定结果。更换厂区时，用 --scene 指定新的几何和设备数据。工作台 JSON、CSV、ZIP 以及简洁的槽位分配 CSV 均可接入。[输入格式与扩展方式](docs/layout-format.md) · [厂务模块与净空口径](docs/bay-fit-out.md)
 
+## 下载 3D 模型
+
+[GitHub 资产包](https://github.com/wangjiah23/a2-fab-layout-scheduling/releases/tag/factory-scene-assets-v1)包含 32 对精模、14 对初版模型、B19 离子注入机变体和 tevy CC0 风淋 GLB。解压到单独目录。结合自己的场景数据渲染时，将 --assets 指向包内的 assets/finished/asset_catalog.json。发行页同时提供 SHA-256 校验文件。
+
 ## 本地示范
 
 ```sh

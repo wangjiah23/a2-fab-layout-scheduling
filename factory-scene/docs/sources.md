@@ -14,3 +14,9 @@
 项目中的厂务围护、部分装载和弯轨外形为演示估绘。带有机械交接的 B19 演示采用独立验证记录。资料中的尺寸、计算和终局布局复核以各自来源为准。
 
 Git 忽略本地数据和二进制库。准备公开发行时，由项目组确认代码许可，逐项查验需要随发行提供的模型、照片、数据和贴图的再分发与署名条款。来源清单记录证据，供做该决定时使用。
+
+## GitHub 资产包
+
+[公开发行](https://github.com/wangjiah23/a2-fab-layout-scheduling/releases/tag/factory-scene-assets-v1)包含项目建模文件及已核对 CC0 的 tevy 风淋。目录中的来源链接、作者信息和模型锚点随包提供。[tevy 资产许可](https://tevy.dev/models/cleanroom-airlock)
+
+完整厂房工作区还含厂商手册、照片、授权待核实的第三方原始模型及其衍生文件。以 Factory Mutual 的 stocker_fm.pdf 为例，原件注明复制或传播须取得书面许可。
