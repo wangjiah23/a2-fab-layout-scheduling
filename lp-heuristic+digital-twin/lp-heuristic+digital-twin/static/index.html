@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>晶圆厂布局求解 · 3D 数字孪生平台</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="importmap">
+  { "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/" } }
+  </script>
+</head>
+<body>
+  <header class="mast">
+    <div class="brand"><span class="chip" aria-hidden="true"></span><b>A2 FAB</b><span>晶圆厂布局求解 · 3D 数字孪生</span></div>
+    <div class="mast-right"><span id="status" class="status ok">初始化中…</span></div>
+  </header>
+
+  <div class="workspace">
+    <aside class="side">
+      <section class="panel">
+        <h2>① 求解（导入订单）</h2>
+        <input id="orderFile" type="file" accept=".txt,.csv" hidden>
+        <button id="pickOrder" class="btn">↑ 选择订单文件</button>
+        <div id="orderName" class="file-name">未选择文件</div>
+        <div class="grid">
+          <label>max_epochs<input id="maxEpochs" type="number" value="20"></label>
+          <label>iter_per_epoch<input id="iterPerEpoch" type="number" value="100"></label>
+          <label>lp_every<input id="lpEvery" type="number" value="20"></label>
+          <label class="chk"><input id="warmStart" type="checkbox" checked>warm-start</label>
+        </div>
+        <button id="solveBtn" class="btn primary">开始求解</button>
+        <div id="progressWrap" class="progress-wrap">
+          <div class="progress"><div id="progressBar" class="progress-bar"></div></div>
+          <div id="progressStage" class="stage">就绪</div>
+        </div>
+        <pre id="log" class="log"></pre>
+      </section>
+
+      <section class="panel">
+        <h2>② 导入布局（展示）</h2>
+        <input id="layoutFile" type="file" accept=".csv,.json,.zip" hidden>
+        <button id="importLayoutBtn" class="btn">↑ 导入布局文件（CSV/JSON）</button>
+        <button id="sampleBtn" class="btn ghost">加载示例布局</button>
+        <div id="layoutInfo" class="file-name">—</div>
+      </section>
+    </aside>
+
+    <main class="stage">
+      <div id="kpis" class="kpis"></div>
+      <div id="canvas" class="canvas"></div>
+      <div class="controls">
+        <button id="playBtn" class="btn">▶ 播放</button>
+        <label>倍速<select id="speedSel"><option value="4">4×</option><option value="8" selected>8×</option><option value="20">20×</option><option value="60">60×</option></select></label>
+        <label>OHT 数<select id="ohtCount"><option>1</option><option selected>4</option><option>8</option><option>12</option></select></label>
+        <button id="resetCam" class="btn ghost">复位视角</button>
+        <label class="chk2"><input id="detailToggle" type="checkbox" checked>机台精模</label>
+        <label class="chk2"><input id="localDetailToggle" type="checkbox" checked>仅渲染局部精模</label>
+        <span class="hint">拖动旋转 · 右键平移 · 滚轮缩放 · 黄车 OHT · 蓝盒 FOUP</span>
+      </div>
+    </main>
+  </div>
+
+  <script type="module" src="./app.js?v=20261211f"></script>
+</body>
+</html>
